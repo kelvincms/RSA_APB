@@ -1,0 +1,81 @@
+# ------------------------------------------------------------------
+# Nada de saída de ferramenta, licença ou dado de PDK neste repositório.
+# ------------------------------------------------------------------
+
+# Configuração local de licenças/ferramentas (modelo: setup_tools.example.sh)
+setup_env/setup_tools.sh
+
+# Saídas do fluxo (criadas pelo fluxos/common.sh)
+/logs/
+/reports/
+
+# Arquivos derivados do PDK
+*.layerMap
+*.lef
+*.lib
+*.tch
+*.gds
+*.oas
+
+# Logs, comandos e históricos das ferramentas
+*.log
+*.log[0-9]*
+*.logv
+*.logv[0-9]*
+*.cmd
+*.cmd[0-9]*
+*.key
+*.history
+*.tstamp
+.stat/
+.simvision/
+.timing_file_*
+cellIDMap
+pm.ob
+rc_model.bin
+
+# Relatórios
+*.rpt
+*.rpt.old
+*.tarpt
+*.tarpt.gz
+*.btarpt
+timingReports/
+
+# Bancos e saídas físicas
+work/
+*.enc
+*.enc.dat/
+*.db
+*.def
+*.spef
+*.sdf
+*.sdf.X
+*_postroute.v
+*-netlist_f.v
+*-gatelevel.v
+genus_db/
+fv/
+
+# Simulação e cobertura
+xcelium.d/
+xcelium*.d/
+*.shm/
+*.vcd
+*.trn
+*.dsn
+cov_work/
+*.ucd
+*.ucm
+*.vRefine
+
+# Arquivos gerados pelos scripts a cada execução
+fluxos/lec/*.do
+fluxos/xcelium/probe.tcl
+fluxos/xcelium/probe_*.tcl
+
+# Sistema
+.DS_Store
+Thumbs.db
+*~
+*.swp

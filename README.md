@@ -1,0 +1,375 @@
+# RSA_APB
+
+Periférico de **exponenciação modular RSA de 32 bits** (`C = Mᴱ mod N`) com interface escravo **AMBA APB**, levado do RTL em SystemVerilog até o layout em 45 nm:
+
+- **RTL**: core RSA de 32 bits + banco de registradores mapeado em memória + sequenciador que alimenta o core.
+- **Verificação**: ambiente **UVM** com scoreboard (modelo de referência), cobertura funcional, assertions SVA e regressão de 11 testes. A mesma regressão roda em RTL e em **gate-level com SDF**.
+- **Implementação**: lint, equivalência formal (LEC), síntese com **DFT** (scan) e **MMMC**, place & route, extração de parasitas, STA de sign-off com SI, IR drop e potência.
+
+> Projeto acadêmico. O fluxo físico ainda está **incompleto**: faltam o **DRC/LVS de sign-off (Pegasus)** e o **sign-off final** (ver [Status do fluxo](#status-do-fluxo)).
+
+---
+
+## Sumário
+
+- [Visão geral da arquitetura](#visão-geral-da-arquitetura)
+- [Mapa de registradores](#mapa-de-registradores)
+- [Protocolo de uso](#protocolo-de-uso)
+- [O core RSA](#o-core-rsa)
+- [Verificação](#verificação)
+- [Fluxo de implementação](#fluxo-de-implementação)
+- [Status do fluxo](#status-do-fluxo)
+- [Estrutura do repositório](#estrutura-do-repositório)
+- [Como rodar](#como-rodar)
+- [O que não está no repositório](#o-que-não-está-no-repositório)
+
+Documentação detalhada:
+
+- [`docs/verificacao.md`](docs/verificacao.md): ambiente UVM, sequences, testes, cobertura, assertions e simulação gate-level.
+- [`docs/fluxo_implementacao.md`](docs/fluxo_implementacao.md): lint, LEC, síntese, MMMC, DFT, place & route, extração, STA, IR drop e potência.
+
+---
+
+## Visão geral da arquitetura
+
+```mermaid
+flowchart LR
+    M[Mestre APB] <-- "psel / penable / pwrite<br/>paddr[11:0] / pwdata[31:0]<br/>prdata / pready / pslverr" --> RF
+
+    subgraph top_apb_rsa
+        subgraph u_fsm_reg ["fsm_reg (u_fsm_reg)"]
+            RF["reg_file<br/>registradores APB,<br/>PSLVERR, IRQ,<br/>sincronizador de reset"]
+            SQ["fsm_reg_file<br/>sequenciador<br/>(carga de M, E, N)"]
+            RF -- ctrl_pulse --> SQ
+            SQ -- current_state --> RF
+        end
+        subgraph u_core ["rsa_core_32b (u_core)"]
+            CT[rsa_core_ctrl]
+            MU["rsa_core_mult<br/>(shift-add)"]
+            MD["rsa_core_mod<br/>(divisão por restauração)"]
+            CT -- start, m, x --> MU
+            MU -- "c = m·x" --> MD
+            MD -- "x = c mod n" --> CT
+        end
+        RF -- "core_load / core_din / core_rst" --> CT
+        CT -- "core_dout / done / err" --> RF
+    end
+    RF -- irq --> M
+```
+
+| Módulo | Arquivo | Função |
+|---|---|---|
+| `apb_rsa_pkg` | `designs/sv/apb_rsa_32b/01_apb_rsa_pkg.sv` | Tipos (fases do APB, estados do sequenciador), índices dos registradores e o valor do `ID` |
+| `rsa_core_32b` | `02_rsa_core_32b.sv` | Core RSA: controle (`rsa_core_ctrl`), multiplicador (`rsa_core_mult`) e redução modular (`rsa_core_mod`) |
+| `reg_file` | `03_reg_file.sv` | Decodificação APB, registradores, regras de `PSLVERR`, W1C do `STATUS`, `IRQ`, multiplexação de `core_din` |
+| `fsm_reg_file` | `04_fsm_reg_file.sv` | Sequenciador: ao `START`, entrega M, E e N ao core em pulsos de `core_load` separados por um ciclo |
+| `fsm_reg` | `05_fsm_reg.sv` | Agrupa `reg_file` e `fsm_reg_file` |
+| `top_apb_rsa` | `06_top_apb_rsa.sv` | Topo: liga o `fsm_reg` ao core e separa `done`/`err` do core em `core_done` e `core_error` |
+
+Características principais:
+
+- **Clock único** (`pclk`): o core roda no clock do barramento.
+- **Zero wait states**: `PREADY` fica sempre em 1.
+- **Reset assíncrono** `PRESETn` nos registradores APB. O core tem reset síncrono, gerado por um **sincronizador de 2 flops** (contra metaestabilidade na saída do reset) ou pelo `SRST` de software.
+- **Interrupção** por nível: `IRQ = (DONE && DONE_IE) || (ERROR && ERR_IE)`.
+
+---
+
+## Mapa de registradores
+
+Endereços válidos de `0x000` a `0x01C`. O registrador é selecionado por `paddr[4:2]`, e `paddr[1:0]` é ignorado (acesso desalinhado cai no registrador alinhado). Com `paddr[11:5] ≠ 0` (faixa reservada), a escrita é recusada com `PSLVERR` e a leitura devolve 0.
+
+| Offset | Nome | Acesso | Campos | Reset |
+|---|---|---|---|---|
+| `0x000` | `CTRL` | W (lê 0) | `[0] START`, `[1] SRST`. Pulsos: valem por um ciclo e se limpam sozinhos | `0x0` |
+| `0x004` | `STATUS` | R / W1C | `[0] BUSY` (RO), `[1] DONE` (W1C), `[2] ERROR` (W1C) | `0x0` |
+| `0x008` | `IER` | RW | `[0] DONE_IE`, `[1] ERR_IE` | `0x0` |
+| `0x00C` | `MSG` | RW | Mensagem **M** (32 bits) | `0x0` |
+| `0x010` | `EXP` | RW | Expoente **E** (32 bits) | `0x0` |
+| `0x014` | `MOD` | RW | Módulo **N** (32 bits) | `0x0` |
+| `0x018` | `RESULT` | RO | Resultado **C = Mᴱ mod N** | `0x0` |
+| `0x01C` | `ID` | RO | Identificação fixa `0x5253_0200` (`"RS"` em ASCII + versão) | `0x5253_0200` |
+
+### Quando o periférico responde com `PSLVERR`
+
+Só em **escritas**:
+
+| Situação | `PSLVERR` |
+|---|---|
+| Escrita em `RESULT` ou `ID` (somente leitura) | 1 |
+| Escrita em `MSG`, `EXP` ou `MOD` com `BUSY = 1` | 1 |
+| `START` (sem `SRST`) com `BUSY = 1` | 1 |
+| Endereço na faixa reservada (`paddr[11:5] ≠ 0`) | 1 |
+| `SRST`, ou `START + SRST` juntos, a qualquer momento | 0 (aceito) |
+
+Uma escrita recusada não altera nenhum registrador.
+
+### Semântica dos comandos
+
+- **`START`** (`CTRL = 0x1`): limpa `DONE` e `ERROR`, acende `BUSY` e dispara o sequenciador.
+- **`SRST`** (`CTRL = 0x2`): aborta a operação, reinicia o core e o sequenciador e zera o `STATUS`. Os operandos (`MSG`, `EXP`, `MOD`) e o último `RESULT` são **mantidos**.
+- **`START + SRST`** (`CTRL = 0x3`): o `SRST` vence e nenhuma operação começa.
+- **Fim normal**: `RESULT` é atualizado, `DONE` acende e `BUSY` apaga.
+- **Erro** (`N = 0`): `ERROR` acende, `BUSY` apaga e `RESULT` **mantém o valor anterior**.
+
+---
+
+## Protocolo de uso
+
+```text
+1. Escreve MSG, EXP e MOD
+2. (opcional) Escreve IER para habilitar a interrupção de DONE e/ou ERROR
+3. Escreve CTRL = 0x1 (START)
+4. Espera: IRQ, ou polling de STATUS até DONE (bit 1) ou ERROR (bit 2)
+5. Lê RESULT
+6. Limpa o flag escrevendo 1 nele em STATUS (W1C): 0x2 limpa DONE, 0x4 limpa ERROR
+```
+
+Sequenciador interno (`fsm_reg_file`), disparado pelo `START`:
+
+```mermaid
+stateDiagram-v2
+    [*] --> IDLE
+    IDLE --> LOAD_0: START
+    LOAD_0 --> GAP_0: core_load=1, core_din=MSG
+    GAP_0 --> LOAD_1
+    LOAD_1 --> GAP_1: core_load=1, core_din=EXP
+    GAP_1 --> LOAD_2
+    LOAD_2 --> WAIT_CORE: core_load=1, core_din=MOD
+    WAIT_CORE --> IDLE: core_done ou core_error
+    note right of IDLE
+        SRST leva qualquer estado para IDLE
+    end note
+```
+
+Os ciclos `GAP` existem porque o controle do core espera `core_load` descer entre um operando e outro (`LOAD_x → WAIT_x → LOAD_y`).
+
+---
+
+## O core RSA
+
+O `rsa_core_32b` calcula `Mᴱ mod N` por **multiplicações sucessivas**: o expoente é decrementado a cada passo, e cada passo faz uma multiplicação seguida de uma redução modular.
+
+| Bloco | Algoritmo |
+|---|---|
+| `rsa_core_ctrl` | Recebe M, E e N; trata os casos `E = 0` (resultado 1), `E = 1` (resultado `M mod N`), `E ≥ 2` (começa com `M·M` e decrementa E) e `N = 0` (erro) |
+| `rsa_core_mult` | Multiplicador sequencial **shift-add** de 32×32 → 64 bits, um bit do multiplicador por ciclo |
+| `rsa_core_mod` | Redução **64 bits mod 32 bits** por divisão com restauração: alinha N e faz *compare / subtract / shift* |
+
+Como o expoente cai de 1 em 1, a **latência cresce linearmente com E** (cerca de 200 ciclos por unidade de E). Por isso os testes usam expoentes pequenos, e o caso de decifração com `E = 2753` (cerca de 550 mil ciclos) só roda sob demanda (`+LONG` no testbench dirigido).
+
+**Histórico do core.** O core foi recebido em **Verilog com 4 bits** (`designs/v/rsa_4b`). Ele foi traduzido para **SystemVerilog** (`designs/sv/rsa_4b`), a equivalência entre as duas versões foi provada por **LEC**, e depois o core foi parametrizado para **32 bits** (`designs/sv/rsa_core_32b`, a mesma fonte usada em `apb_rsa_32b/02_rsa_core_32b.sv`).
+
+---
+
+## Verificação
+
+Detalhes em [`docs/verificacao.md`](docs/verificacao.md).
+
+```mermaid
+flowchart TB
+    subgraph test ["uvm_test (test_base + 10 testes)"]
+        subgraph env
+            VSQ[vsequencer]
+            SB["scoreboard<br/>modelo de referência"]
+            COV["rsa_coverage<br/>3 covergroups"]
+            subgraph agent ["agent APB"]
+                SQR[sequencer] --> DRV[driver]
+                MON[monitor]
+            end
+            VSQ -. apb_sqr .-> SQR
+            MON -- analysis port --> SB
+            MON -- analysis port --> COV
+        end
+    end
+    DRV --> IF[apb_if]
+    IF --> MON
+    subgraph top_th
+        IF --> DUV[top_apb_rsa]
+        DUV --> RIF["rsa_if (irq)"]
+        SVA["assertions SVA<br/>PREADY, IRQ, ordem dos loads"]
+    end
+```
+
+- **Agent APB** (driver, monitor e sequencer) parametrizado pela largura de endereço e de dados, com sequences atômicas `write_reg_seq` e `read_reg_seq`.
+- **Virtual sequences**: uma `vseq_base` traz as tarefas de alto nível (`write_reg`, `read_reg`, `wait_done`, `write_reg_chk`, `read_reg_chk`, `apply_reset`). Cada teste troca a sequence via **factory override**.
+- **Scoreboard**: espelha os operandos escritos com sucesso e, a cada `START` aceito, calcula o resultado esperado com um modelo *square-and-multiply* de 64 bits. A cada leitura de `RESULT` ou `ID`, compara com o valor esperado.
+- **Cobertura funcional**: acessos por endereço × direção, rejeições com `PSLVERR`, comandos de `CTRL`, estados lidos no `STATUS`, W1C, `IER`, faixas do expoente, `N = 0`, `M ≥ N` e escritas durante `BUSY`. A **cobertura de código** (bloco, expressão, toggle, FSM) é mesclada no IMC.
+- **Assertions** no harness: `PREADY` sempre 1, coerência de `IRQ` com `STATUS`/`IER` e os três loads (MSG, EXP, MOD, nessa ordem) a cada `START`.
+
+| Teste | O que verifica |
+|---|---|
+| `test_base` | Leitura do `ID` (smoke test) |
+| `test_id` | `ID` correto, e escrita no `ID` recusada com `PSLVERR` |
+| `test_reset` | Valores de reset de todos os registradores, e `PRESETn` no meio da simulação |
+| `test_rsa_op` | Operações dirigidas: `E = 3`, `E = 0` (CASE0), `E = 1` (CASE1) e `E = 300` |
+| `test_rsa_op_random` | 100 operações aleatórias (`N ≠ 0`, `E < 256`, `M < N`) |
+| `test_rsa_m_ge_n` | `M = N` e 20 operações aleatórias com `M ≥ N` |
+| `test_busy_reject` | Escritas em `MSG`, `EXP`, `MOD` e um novo `START` recusados durante `BUSY`, com o resultado intacto |
+| `test_srst` | `SRST` no meio da operação, `START + SRST`, recuperação após `SRST` e abort com `E = 0xFFFF_FFFF` |
+| `test_div_zero` | `N = 0`: `ERROR`, `BUSY` apagado, `RESULT` preservado, W1C e recuperação |
+| `test_ro_write` | Escritas em registradores RO e em endereços reservados, leitura reservada, acesso desalinhado e `CTRL = 0` |
+| `test_w1c_ier` | As 4 combinações de `IER` e a semântica W1C de `DONE` e `ERROR`, isolada bit a bit |
+
+A regressão completa roda em **RTL** (`regression_uvm.sh`) e em **gate-level com SDF** (`regression_sdf.sh`, netlist do Genus + SDF da view AV1). Há também testbenches dirigidos autoverificáveis (`testbench/apb_rsa`, `testbench/rsa_core*`).
+
+---
+
+## Fluxo de implementação
+
+Detalhes em [`docs/fluxo_implementacao.md`](docs/fluxo_implementacao.md).
+
+```mermaid
+flowchart LR
+    A[RTL SV] --> L[Lint<br/>Conformal]
+    A --> S[UVM RTL<br/>Xcelium + IMC]
+    A --> G[Síntese + DFT<br/>Genus · MMMC]
+    G --> E[LEC RTL × netlist<br/>Conformal]
+    G --> GL[GLS + SDF<br/>Xcelium]
+    G --> P[Place & Route<br/>Innovus]
+    P --> X[Extração<br/>Quantus]
+    X --> T[STA sign-off + SI<br/>Tempus]
+    P --> IR[IR drop / potência<br/>Voltus]
+    P --> D[DRC / LVS<br/>Pegasus]:::todo
+    T --> SO[Sign-off final]:::todo
+    D --> SO
+    classDef todo stroke-dasharray: 5 5
+```
+
+Resumo da implementação:
+
+- **Tecnologia**: GPDK045 (45 nm genérico), biblioteca `gsclib045`, corners slow e fast a 1,0 V.
+- **MMMC**: 2 modos (`Functional` a 100 MHz, `Redu_clock` a 50 MHz) × 2 corners (slow, fast) = **4 analysis views** (AV1 a AV4), todas analisadas para setup e hold.
+- **DFT**: scan com mux e uma cadeia (`scan_en`, `scanin`, `scanout`), criada pelo Genus e reordenada no placement. LEC e STA funcional são feitos com `scan_en = 0`.
+- **Physical design**: núcleo quadrado com 70% de ocupação, anel em Metal5/Metal6, stripes em Metal6, roteamento de sinal até Metal4, CTS com NDR de largura dupla e otimizações pré-CTS, pós-CTS e pós-rota (setup e hold).
+- **Sign-off parcial**: extração nativa e com Quantus (typical, rcworst, rcbest), STA no Tempus com OCV + CPPR com e sem SI, IR drop estático e potência sem vetores e com o VCD da simulação.
+
+---
+
+## Status do fluxo
+
+| # | Etapa | Ferramenta | Script | Status |
+|---|---|---|---|---|
+| 1 | Equivalência Verilog 4b × SV 4b | Conformal LEC | `fluxos/lec/eq-4b.sh` | ✅ |
+| 2 | Simulação do core 32b | Xcelium | `fluxos/xcelium/run_tb_rsa_32b.sh` | ✅ |
+| 3 | Lint do RTL | Conformal | `fluxos/lec/lint.sh` | ✅ |
+| 4 | Regressão UVM (RTL) | Xcelium | `fluxos/xcelium/regression_uvm.sh` | ✅ |
+| 5 | Cobertura (merge e relatórios) | IMC | `fluxos/imc/run.sh` | ✅ |
+| 6 | Síntese lógica + DFT | Genus | `fluxos/genus/run.sh` | ✅ |
+| 7 | LEC RTL × netlist | Conformal LEC | `fluxos/lec/svl-netlist.sh` | ✅ |
+| 8 | Regressão gate-level com SDF | Xcelium | `fluxos/xcelium/regression_sdf.sh` | ✅ |
+| 9 | Setup, floorplan, powerplan | Innovus | `fluxos/innovus/01..03_*.tcl` | ✅ |
+| 10 | Placement, CTS, routing, fillers | Innovus | `fluxos/innovus/04..07_*.tcl` | ✅ |
+| 11 | Verificação física do Innovus (conectividade, geometria, DRC interno) | Innovus | `fluxos/innovus/08_verification.tcl` | ✅ |
+| 12 | Saídas (DEF, netlist pós-rota, SDF, netlist de LVS, GDSII) | Innovus | `fluxos/innovus/09_write_outputs.tcl` | ✅ |
+| 13 | IR drop estático | Voltus | `fluxos/innovus/10_ir_drop.tcl` | ✅ |
+| 14 | Extração de parasitas (SPEF) | Innovus / Quantus | `fluxos/innovus/11_extraction.tcl` | ✅ |
+| 15 | STA de sign-off (sem e com SI) | Tempus | `fluxos/tempus/12_sta_tempus.tcl` | ✅ |
+| 16 | Potência pós-layout (sem vetores e com VCD) | Voltus | `fluxos/innovus/13_power.tcl` | ✅ |
+| 17 | **DRC / LVS de sign-off** | **Pegasus** | — | ⏳ pendente |
+| 18 | **Sign-off final** (fechamento e ECOs) | — | — | ⏳ pendente |
+
+---
+
+## Estrutura do repositório
+
+```text
+.
+├── constraints/                 SDCs (modos Functional e Redu_clock, mais SDCs legados do core)
+├── designs/
+│   ├── sv/apb_rsa_32b/          RTL do periférico (01..06, em ordem de compilação)
+│   ├── sv/rsa_core_32b/         core RSA de 32 bits isolado
+│   ├── sv/rsa_4b/               core de 4 bits traduzido para SystemVerilog
+│   └── v/rsa_4b/                core de 4 bits original, em Verilog (golden do LEC)
+├── testbench/
+│   ├── venv/                    ambiente UVM
+│   │   ├── agent/               apb_if, seq_item, driver, monitor, sequencer, sequences
+│   │   ├── env/                 env, env_config, scoreboard, coverage, vsequencer
+│   │   ├── tests/               test_base, vseq_base e testes/<teste>/{test,vseq}_*.svh
+│   │   ├── top/                 top (run_test), top_th (harness + SVA), pacotes
+│   │   └── sim/files.f          filelist para rodar o UVM avulso
+│   ├── apb_rsa/                 testbenches dirigidos do periférico (07: T1..T10; 08: RTL/netlist + VCD)
+│   ├── rsa_core/                testbench do core de 4 bits (V e SV)
+│   └── rsa_core_32b/            testbench do core de 32 bits
+├── fluxos/
+│   ├── common.sh                ambiente do projeto (caminhos, arquivos, libs, saídas)
+│   ├── run_fluxo.sh             front-end completo, etapa por etapa
+│   ├── lec/                     lint, LEC 4b, LEC RTL × netlist
+│   ├── xcelium/                 simulação UVM, regressões RTL e SDF, TBs dirigidos
+│   ├── imc/                     merge e relatórios de cobertura
+│   ├── genus/                   síntese (setup, MMMC, DFT, synthesis)
+│   ├── innovus/                 place & route, IR drop, extração, potência (01..13)
+│   └── tempus/                  STA de sign-off (12)
+├── setup_env/
+│   └── setup_tools.example.sh   modelo de configuração de licenças e ferramentas
+└── docs/                        documentação detalhada
+```
+
+---
+
+## Como rodar
+
+### Pré-requisitos
+
+- Linux com bash e as ferramentas Cadence: **Xcelium** e **IMC** (Verisium Manager) 24.03, **Conformal** 23.2, **Genus** e **Innovus** 22.1, **Tempus** e **Voltus** (SSV) 23.1. Outras versões próximas devem funcionar.
+- **GPDK045** com a `gsclib045_all_v4.4`, em `$TECH_DIR/gpdk045_workspace/` (padrão: `TECH_DIR=$HOME/libs`).
+
+### Configuração
+
+```bash
+cp setup_env/setup_tools.example.sh setup_env/setup_tools.sh
+# edite: servidor de licenças e caminhos das instalações
+```
+
+Todo script carrega o `fluxos/common.sh`, que define os caminhos, a lista de arquivos e as pastas de saída (`logs/` e `reports/`, criadas na raiz do projeto e ignoradas pelo git).
+
+### Front-end (até a GLS)
+
+```bash
+cd fluxos
+./run_fluxo.sh            # pausa antes de cada etapa
+PAUSA=0 ./run_fluxo.sh    # tudo direto
+```
+
+Etapas avulsas:
+
+```bash
+./xcelium/run_uvm.sh test_rsa_op_random     # um teste UVM em RTL
+UVM_VERBOSITY=UVM_HIGH ./xcelium/run_uvm.sh test_srst
+./xcelium/regression_uvm.sh                 # todos os testes em RTL
+./genus/run.sh                              # síntese (DFT=0 sem scan; CLOCK_GATING=1 com ICG)
+./xcelium/run_sdf.sh test_rsa_op            # um teste em gate-level + SDF (SDF_VIEW=AV1..AV4)
+./imc/run.sh                                # merge e relatórios de cobertura
+```
+
+### Back-end
+
+```bash
+cd fluxos/innovus
+./run.sh                  # abre o Innovus com os logs em logs/apb_rsa/innovus
+# no prompt do Innovus, na ordem:
+source 01_setup.tcl
+source 02_floorplan.tcl
+...
+source 09_write_outputs.tcl   # precisa do layer map do PDK (GDS_MAP_FILE)
+source 10_ir_drop.tcl
+source 11_extraction.tcl
+source 13_power.tcl           # VCD de ./xcelium/xrun_rsa_apb.sh genus vcd
+
+# STA de sign-off
+cd ../tempus
+source ../common.sh && tempus -log $LOG_DIR/tempus/tempus -files 12_sta_tempus.tcl
+```
+
+Cada etapa grava um banco (`L0x_*.enc`) em `reports/apb_rsa/innovus/outputs/<etapa>`. Dá para retomar de qualquer ponto com `restoreDesign`.
+
+---
+
+## O que não está no repositório
+
+Ficaram de fora, de propósito:
+
+- **Relatórios, logs e bancos das ferramentas** (timing, área, potência, cobertura, DRC, `.enc`, `.db`, SPEF, SDF, netlists e GDSII). Eles são regerados pelos scripts.
+- **Arquivos do PDK e da biblioteca de células** (Liberty, LEF, QRC, GDS das células, layer map). São distribuídos sob licença e precisam ser obtidos à parte.
+- **Configuração de licenças** da máquina onde o projeto foi desenvolvido (veja `setup_env/setup_tools.example.sh`).
+- **Arquivo de refinamento de cobertura** (`.vRefine`). As exclusões aplicadas, com justificativa, estão listadas em [`docs/verificacao.md`](docs/verificacao.md#exclusões-de-cobertura).
