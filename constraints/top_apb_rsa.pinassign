@@ -1,0 +1,11 @@
+#// Modus: função de teste dos pinos do top_apb_rsa (netlist com scan do Genus)
+#// As portas de scan são as criadas no fluxos/genus/dft.tcl
+
+#// clock: sistema e shift da cadeia (scan mux), desligado = 0
+assign pin=pclk    test_function= -ES;
+#// reset assíncrono ativo em 0 (inativo = 1)
+assign pin=presetn test_function= +SC;
+#// scan
+assign pin=scan_en test_function= +SE;
+assign pin=scanin  test_function= SI;
+assign pin=scanout test_function= SO;

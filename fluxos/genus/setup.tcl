@@ -27,6 +27,8 @@ set DATE [clock format [clock seconds] -format "%b%d-%H%M%S"]
 set_db / .init_hdl_search_path  $DESIGN_PATH
 set_db / .information_level 1
 set_db / .verification_directory_naming_style ${_OUTPUTS_PATH}/fv/$DESIGN
+set_db use_tiehilo_for_const unique
+set_db remove_assigns true
 
 #Directories
 

@@ -36,5 +36,7 @@ add_tool "${CADENCE_TOOLS_DIR}/CONFRML"     # lec                (lint / equival
 add_tool "${CADENCE_TOOLS_DIR}/GENUS"       # genus              (síntese)
 add_tool "${CADENCE_TOOLS_DIR}/INNOVUS"     # innovus            (place & route)
 add_tool "${CADENCE_TOOLS_DIR}/SSV"         # tempus, voltus     (STA, IR drop)
+add_tool "${CADENCE_TOOLS_DIR}/MODUS"       # modus              (ATPG)
+add_tool "${CADENCE_TOOLS_DIR}/PEGASUS"     # pegasus            (DRC / LVS)
 
 unset -f add_tool

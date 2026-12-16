@@ -12,7 +12,7 @@ set SCOPE ${init_top_cell}_tb/uut
 set POWER_DIR $out_dir/power
 file mkdir $POWER_DIR
 
-# lido do SDC 
+# lido do SDC
 set SDC_FILE $::env(SDC_DIR)/$::env(TOP_MODULE)_functional.sdc
 set fp [open $SDC_FILE]
 set sdc_txt [read $fp]
@@ -22,7 +22,7 @@ if {![regexp -- {create_clock[^\n]*-period\s+([0-9.]+)} $sdc_txt -> CLK_PERIOD]}
 }
 
 set_power_analysis_mode -reset
-set_power_analysis_mode -method static -analysis_view AV1 -corner max
+set_power_analysis_mode -method static -analysis_view FUNC_WC -corner max
 set_power_output_dir $POWER_DIR
 
 # 1) Sem vetores: atividade padrao nas entradas, propagada pela logica

@@ -10,7 +10,7 @@ UVM_TESTNAME=${1:-$UVM_TESTNAME}
 UVM_VERBOSITY=${UVM_VERBOSITY:-UVM_MEDIUM}
 TAG=sdf_${UVM_TESTNAME}
 
-SDF_VIEW=${SDF_VIEW:-AV1}         # analysis view do MMMC (genus/mmmc.tcl): AV1 = Functional + slow
+SDF_VIEW=${SDF_VIEW:-FUNC_WC}         # analysis view do MMMC (genus/mmmc.tcl): Functional + corner lento
 SDF_FILE=$GENUS_OUT_DIR/${DESIGN}-gatelevel_${SDF_VIEW}.sdf
 DUT_INST=${UVM_TOP}.th.duv      # top.sv → top_th th; top_th.sv → top_apb_rsa duv
 

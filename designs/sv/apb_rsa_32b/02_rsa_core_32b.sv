@@ -25,15 +25,15 @@ module rsa_core_mult #(
   output logic [2*DATA_WIDTH-1:0]   mult_c
 );
   // Explicitly size the state constants as 3-bit numbers
-  	
-    typedef enum logic [2:0] {  
+
+    typedef enum logic [2:0] {
         INIT = 3'd0,
         ANALYZE = 3'd1,
         SHIFT_ADD = 3'd2,
         SHIFT = 3'd3,
         DONE = 3'd4
     } state_t;
-    
+
     // localparam INIT      = 3'd0,
     //               	ANALYZE   = 3'd1,
     //                	SHIFT_ADD = 3'd2,
@@ -60,24 +60,24 @@ module rsa_core_mult #(
 	     	case(state_reg)
 		        INIT:
 		        	state_ns = (mult_start == START) ? ANALYZE : INIT;
-		        	
+
 		        ANALYZE:
 		        	state_ns = (b_reg[DATA_WIDTH-1]) ? SHIFT_ADD : SHIFT;
-		        	
+
 		        SHIFT_ADD: begin
 		          if (a_cnt != (DATA_WIDTH-1))
 		            state_ns = (b_reg[DATA_WIDTH-1]) ? SHIFT_ADD : SHIFT;
 		          else
 		            state_ns = DONE;
 		        end
-		        
+
 		        SHIFT: begin
 		          if (a_cnt != (DATA_WIDTH-1))
 		            state_ns = (b_reg[DATA_WIDTH-1]) ? SHIFT_ADD : SHIFT;
 		          else
 		            state_ns = DONE;
 		        end
-		        
+
 		        DONE:
 		        	state_ns = INIT;
 		        default:
@@ -139,7 +139,7 @@ module rsa_core_mod #(
     output logic                       mod_err,
     output logic    [DATA_WIDTH-1:0]   mod_c
 );
- 
+
   typedef enum logic [2:0] {
         INIT     = 3'd0,
         CHECK    = 3'd1,
@@ -256,6 +256,10 @@ module rsa_core_mod #(
             // N�o faz nada
           end
         endcase
+        // Reset síncrono do contador: sem ele o a_cnt começa em X e, na netlist,
+        // o mux que o realimenta não sai do X na simulação gate-level
+        if (mod_rst == RESET)
+          a_cnt <= {DATA_WIDTH+1{1'b0}};
         state_reg <= state_ns;
       end
 endmodule
@@ -306,7 +310,7 @@ module rsa_core_ctrl #(
 
     states_ctrl state_reg;
     states_ctrl	state_ns;
-    
+
     logic [DATA_WIDTH-1:0] n_reg;
     logic [DATA_WIDTH-1:0] e_reg;
     logic [DATA_WIDTH-1:0] m_reg;
@@ -315,23 +319,23 @@ module rsa_core_ctrl #(
     logic err_ff;
     logic start_ff;
     logic done_ff;
-    
+
     assign ctrl_c = c_reg;
     assign ctrl_n = n_reg;
     assign ctrl_m = m_reg;
     assign ctrl_doutx = x_reg;
-    
+
     assign ctrl_done = done_ff;
     assign ctrl_start = start_ff;
     assign ctrl_err = err_ff;
-    
+
     always_comb begin : comb_ctrl
     	if (ctrl_rst == RESET)
 			state_ns = INIT;
     	else
         	case (state_reg)
         	    INIT:
-        	    	state_ns = LOAD_M;        	    	
+        	    	state_ns = LOAD_M;
         	    LOAD_M:
         	    	state_ns = (ctrl_load == LOAD) ? WAIT_M : LOAD_M;
         	    WAIT_M:
@@ -358,7 +362,7 @@ module rsa_core_ctrl #(
         	    	state_ns = LOAD_M;
         	    CASE0:
         	    	state_ns = ANALYZE;
-        	    
+
         	    ANALYZE: begin
         	        if (!ctrl_loadx)
         	            state_ns = ANALYZE;
@@ -380,7 +384,7 @@ module rsa_core_ctrl #(
         	    	state_ns = INIT;
         	endcase
     end
-    
+
     always_ff @(posedge ctrl_clk) begin : seq_ctrl
 		case (state_reg)
         	INIT: begin
@@ -414,12 +418,12 @@ module rsa_core_ctrl #(
 			ANALYZE: begin
 				x_reg		<= ctrl_dinx;
 				start_ff	<= 1'b0;
-			end	
+			end
 			DONE: begin
 				c_reg		<= x_reg;
 				done_ff		<= 1'b1;
-				err_ff		<= 1'b0;				
-			end	
+				err_ff		<= 1'b0;
+			end
 			CASE1: begin
 				x_reg		<= ONE;
 				start_ff	<= 1'b1;

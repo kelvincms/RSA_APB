@@ -41,7 +41,7 @@ Este documento descreve como o `top_apb_rsa` é verificado: o ambiente UVM (estr
 
 ```text
 top                         (module)  config_db: apb_vif, rsa_vif; run_test()
-└── top_th                  (module)  clock 100 MHz, reset, interfaces, DUV, SVA
+└── top_th                  (module)  clock (`CLOCK_PERIOD_NS` = 2,5 ns), reset, interfaces, DUV, SVA
     ├── apb_if  apb_if_h
     ├── rsa_if  rsa_if_h    (irq)
     └── top_apb_rsa duv
@@ -74,7 +74,7 @@ Decisões de projeto:
 |---|---|
 | `apb_if` | Interface com os sinais APB (`presetn`, `psel`, `penable`, `pwrite`, `paddr`, `pwdata`, `prdata`, `pready`, `pslverr`) |
 | `seq_item` | `addr_s`, `data_s`, `write_s` (rand) e `slv_error` (resposta) |
-| `driver` | Mestre APB: fase de **setup** (`psel=1`, `penable=0`), depois fase de **access** (`penable=1`) até `pready`. Captura `prdata` (leitura) e `pslverr` no próprio item, que volta para a sequence |
+| `driver` | Mestre APB: fase de **setup** (`psel=1`, `penable=0`), depois fase de **access** (`penable=1`) até `pready`. Captura `prdata` (leitura) e `pslverr` no próprio item, que volta para a sequence. Os sinais mudam `DRIVE_SKEW` = 0,3 ns **depois** da borda de `pclk`, como faria um mestre real; as saídas do DUV são amostradas na borda, antes do clock-to-Q (essencial na simulação gate-level com SDF) |
 | `monitor` | A cada `psel && penable && pready`, cria um item com endereço, direção, dado (`pwdata` ou `prdata`) e `pslverr` e o publica no analysis port |
 | `sequencer` | `uvm_sequencer #(seq_item)` |
 | `agent` | Ativo: sequencer + driver + monitor. Passivo: só o monitor |
@@ -262,16 +262,18 @@ A análise de cobertura também serviu para achar **código morto no RTL**: o ca
 |---|---|
 | `fluxos/xcelium/run_uvm.sh <teste>` | Um teste em RTL, com ondas (SHM) e cobertura |
 | `fluxos/xcelium/regression_uvm.sh` | Todos os testes em RTL, com resumo de passou/falhou |
-| `fluxos/xcelium/run_sdf.sh <teste>` | Um teste em **gate-level**: netlist do Genus + `slow_vdd1v0_basicCells.v` + SDF |
+| `fluxos/xcelium/run_sdf.sh <teste>` | Um teste em **gate-level**: netlist do Genus + modelos Verilog das células (`LIB_V_FILES`) + SDF |
 | `fluxos/xcelium/regression_sdf.sh` | Todos os testes em gate-level com SDF |
 | `fluxos/xcelium/run.sh [teste]` | As duas regressões em sequência |
 
 Detalhes da simulação gate-level:
 
-- O SDF anotado é o da view **AV1** (modo `Functional` no corner slow) por padrão. `SDF_VIEW=AV2..AV4` escolhe outra view.
+- O SDF anotado é o da view **FUNC_WC** (modo `Functional` no corner lento) por padrão. `SDF_VIEW=FUNC_WCL` ou `REDU_WC` escolhe outra view; o Genus só grava SDF das views de setup.
+- O clock do testbench segue o SDC funcional (`CLOCK_PERIOD_NS` em `top_pkg.sv`, 2,5 ns); por isso todo o ambiente usa `timescale 1ns/1ps`.
 - `MTM_CONTROL = "MAXIMUM"`, `-nontcglitch` e um único `.cmd` de SDF para todos os testes (assim o `xrun` não re-elabora a cada teste).
 - `+define+GATE_SIM`: liga no `top_th` as portas de scan criadas pelo DFT (`scan_en = scanin = 0`; soltas, o mux de scan propagaria X) e desliga o checker que lê sinais internos.
 - A cobertura gate-level vai para bases `sdf_<teste>` separadas e é mesclada em `merged_sdf`.
+- A GLS achou um X que o RTL escondia: o contador `a_cnt` do `rsa_core_mod` não tinha reset, e na netlist o mux que o realimenta nunca saía de X. Ele ganhou um reset síncrono.
 
 ---
 

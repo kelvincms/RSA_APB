@@ -34,15 +34,15 @@ if {[llength [dbGet -e top.terms.name scan_en]]} {
 }
 
 # Pinos de I/O: entradas APB à esquerda, saídas à direita, scan_en em cima
-# (Metal3 horizontal nas laterais, Metal4 vertical no topo)
-editPin -side Left -layer Metal3 -spreadType center -spacing 1.0 \
-  -pin {pclk presetn psel penable pwrite paddr[*] pwdata[*] scanin}
+# # (Metal3 horizontal nas laterais, Metal4 vertical no topo)
+# editPin -side Left -layer Metal3 -spreadType center -spacing 1.0 \
+#   -pin {pclk presetn psel penable pwrite paddr[*] pwdata[*] scanin}
 
-editPin -side Right -layer Metal3 -spreadType center -spacing 1.0 \
-  -pin {scanout prdata[*] pready pslverr irq}
+# editPin -side Right -layer Metal3 -spreadType center -spacing 1.0 \
+#   -pin {scanout prdata[*] pready pslverr irq}
 
-editPin -side Top -layer Metal4 -spreadType center -spacing 1.0 \
-  -pin {scan_en}
+# editPin -side Top -layer Metal4 -spreadType center -spacing 1.0 \
+#   -pin {scan_en}
 
 defOut -floorplan $fp_dir/top_apb_rsa_floorplan.def
 saveDesign $fp_dir/L02_floorplan.enc

@@ -10,9 +10,9 @@ source ../common.sh
 TB=$TB_DIR/apb_rsa/08_top_apb_rsa_tb.sv
 TB_TOP_RSA=top_apb_rsa_tb
 DUT_INST=${TB_TOP_RSA}.uut
-GENUS_SDF=$GENUS_OUT_DIR/${DESIGN}-gatelevel_AV1.sdf
+GENUS_SDF=$GENUS_OUT_DIR/${DESIGN}-gatelevel_FUNC_WC.sdf
 INNOVUS_NETLIST=$INNOVUS_OUT_DIR/write_outputs/${TOP_MODULE}_postroute.v
-INNOVUS_SDF=$INNOVUS_OUT_DIR/write_outputs/${TOP_MODULE}_postroute_AV1.sdf
+INNOVUS_SDF=$INNOVUS_OUT_DIR/write_outputs/${TOP_MODULE}_postroute_FUNC_WC.sdf
 
 OPTS="-64bit -sv -timescale 1ns/1ps -top $TB_TOP_RSA -access +r -nocopyright"
 MODO=$1; shift

@@ -23,7 +23,7 @@
 # # LEC
 # ./lec/svl-netlist.sh
 
-# # Xcelium | Regressão de testes com SDF - Timing simulation 
+# # Xcelium | Regressão de testes com SDF - Timing simulation
 # ./xcelium/regression_sdf.sh
 
 # # IMC
@@ -52,8 +52,14 @@ etapa "Regressão UVM (RTL)"                     ./xcelium/regression_uvm.sh
 etapa "Cobertura (sem SDF)"                     ./imc/run.sh
 etapa "Síntese lógica (Genus)"                  ./genus/run.sh
 etapa "LEC RTL x netlist"                       ./lec/svl-netlist.sh
+etapa "ATPG stuck-at (Modus)"                   ./modus/run.sh
 etapa "Regressão SDF (timing simulation)"       ./xcelium/regression_sdf.sh
 etapa "Cobertura (com SDF + sem SDF)"           ./imc/run.sh
+etapa "Innovus 01-11 (até a extração)"          ./innovus/run.sh
+etapa "Tempus 12 (STA de sign-off)"             ./tempus/run.sh
+etapa "Simulação pós-síntese (VCD) e pós-layout" ./xcelium/run_pos.sh
+etapa "Innovus 13-14 (potência e timing)"       ./innovus/run.sh file_innovus_pos.tcl
+etapa "Pegasus (DRC e LVS)"                     ./pegasus/run.sh
 
 echo
 echo "Fluxo completo."

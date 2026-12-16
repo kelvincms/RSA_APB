@@ -1,5 +1,5 @@
 ####################################################################################################
-## Synthesizing to generic 
+## Synthesizing to generic
 ####################################################################################################
 
 # CLOCK_GATING=1: cada grupo de registradores com o mesmo enable ganha uma porta
@@ -20,9 +20,12 @@ check_timing_intent > ${_REPORTS_PATH}/design/check_timing_intent_${DATE}.txt
 write_db ${_REPORTS_PATH}/design/snapshot.${DATE}.db
 
 puts "Currently doing: Generic Synthesis"
+
 syn_generic
+
+
 report_area   > $_REPORTS_PATH/generic/${DESIGN}_area.rpt
-report_timing > $_REPORTS_PATH/generic/${DESIGN}_timing.rpt 
+report_timing > $_REPORTS_PATH/generic/${DESIGN}_timing.rpt
 
 ####################################################################################################
 ## Synthesizing to gates
@@ -57,9 +60,14 @@ write_hdl     > ${_OUTPUTS_PATH}/${DESIGN}-gatelevel.v
 write_netlist > ${_OUTPUTS_PATH}/${TOP}-netlist_f.v
 write_script  > ${_OUTPUTS_PATH}/${DESIGN}-gatelevel.script
 
-# Um SDC e um SDF por analysis view do mmmc.tcl
-foreach view {AV1 AV2 AV3 AV4} {
+# Um SDC por analysis view do mmmc.tcl (todas, incluindo as de hold e as de scan)
+foreach view {FUNC_WC FUNC_WCL FUNC_BC FUNC_LT REDU_WC REDU_BC SCAN_WC SCAN_LT} {
   write_sdc -view $view > ${_OUTPUTS_PATH}/${DESIGN}-gatelevel_${view}.sdc
+}
+
+# SDF só das views funcionais de setup: o Genus só calcula timing nas de setup,
+# e um write_sdf numa view só de hold (FUNC_BC, FUNC_LT, REDU_BC, SCAN_LT) falha com TUI-614
+foreach view {FUNC_WC FUNC_WCL REDU_WC} {
   write_sdf -view $view -timescale ns -nonegchecks -recrem split -edges check_edge -setuphold split > ${_OUTPUTS_PATH}/${DESIGN}-gatelevel_${view}.sdf
 }
 

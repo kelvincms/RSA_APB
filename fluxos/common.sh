@@ -71,18 +71,21 @@ fi
 export CDS_ENV_LOADED=1
 fi
 
-# libs
+# libs / tecnologia
 
 ## Caminho geral (pode ser sobrescrito pelo ambiente: TECH_DIR=/caminho ./run.sh)
 export TECH_DIR=${TECH_DIR:-$HOME/libs}
 
-## gsclib045 (GPDK45). Corner slow: é o que LEC e simulação gate-level leem;
-## os demais corners e o QRC ficam no MMMC da síntese (genus/mmmc.tcl).
-export STDCELL_DIR=$TECH_DIR/gpdk045_workspace/gsclib045_all_v4.4/gsclib045
-
-export LIB_FILES="$STDCELL_DIR/timing/slow_vdd1v0_basicCells.lib"
-export LIB_V_FILES="$STDCELL_DIR/verilog/slow_vdd1v0_basicCells.v"
-export LEF_FILES="$STDCELL_DIR/lef/gsclib045_tech.lef $STDCELL_DIR/lef/gsclib045_macro.lef"
+## Tudo o que depende do PDK (bibliotecas, corners do MMMC, nomes de células e camadas,
+## decks de DRC/LVS) fica no arquivo de tecnologia. setup_env/tech.sh é local (não
+## versionado); sem ele, vale o modelo setup_env/tech.example.sh (GPDK045).
+if [ -f "$PROJ_ROOT/setup_env/tech.sh" ]; then
+source "$PROJ_ROOT/setup_env/tech.sh"
+else
+[ -z "$TECH_WARNED" ] && echo "AVISO: setup_env/tech.sh não encontrado; usando setup_env/tech.example.sh" >&2
+export TECH_WARNED=1
+source "$PROJ_ROOT/setup_env/tech.example.sh"
+fi
 
 
 # logs
@@ -93,6 +96,7 @@ export GENUS_LOG_DIR=$LOG_DIR/genus_syn
 export INNOVUS_LOG_DIR=$LOG_DIR/innovus
 export LEC_LOG_DIR=$LOG_DIR/lec
 export XCE_LOG_DIR=$LOG_DIR/xcelium
+export MODUS_LOG_DIR=$LOG_DIR/modus
 
 # Reports - Outputs
 ## Caminho geral
@@ -106,6 +110,8 @@ export INNOVUS_RPT_DIR=$REPORT_DIR/innovus/reports
 export LEC_RPT_DIR=$REPORT_DIR/lec
 export NETLIST=$GENUS_OUT_DIR/${TOP_MODULE}-netlist_f.v
 export XCE_OUT_DIR=$REPORT_DIR/xcelium
+export MODUS_OUT_DIR=$REPORT_DIR/modus/outputs
+export MODUS_RPT_DIR=$REPORT_DIR/modus/reports
 
 ## Coverage - IMC - Setup
 export COV_SCOPE=scope
@@ -117,7 +123,8 @@ export SDF_RUN=$COV_RPT_DIR/merged_sdf
 # Cria as pastas de saída (as ferramentas não criam sozinhas)
 mkdir -p "$GENUS_LOG_DIR" "$LEC_LOG_DIR" "$XCE_LOG_DIR" \
          "$GENUS_OUT_DIR" "$GENUS_RPT_DIR" "$LEC_RPT_DIR" \
-         "$INNOVUS_LOG_DIR" "$INNOVUS_OUT_DIR" "$INNOVUS_RPT_DIR" "$XCE_OUT_DIR" "$IMC_LOG_DIR" "$IMC_RPT_DIR" "$COV_RPT_DIR"
+         "$INNOVUS_LOG_DIR" "$INNOVUS_OUT_DIR" "$INNOVUS_RPT_DIR" "$XCE_OUT_DIR" "$IMC_LOG_DIR" "$IMC_RPT_DIR" "$COV_RPT_DIR" \
+         "$MODUS_LOG_DIR" "$MODUS_OUT_DIR" "$MODUS_RPT_DIR"
 
 # Verificações
 

@@ -1,12 +1,12 @@
 # RSA_APB
 
-Periférico de **exponenciação modular RSA de 32 bits** (`C = Mᴱ mod N`) com interface escravo **AMBA APB**, levado do RTL em SystemVerilog até o layout em 45 nm:
+Periférico de **exponenciação modular RSA de 32 bits** (`C = Mᴱ mod N`) com interface escravo **AMBA APB**, levado do RTL em SystemVerilog até o layout:
 
 - **RTL**: core RSA de 32 bits + banco de registradores mapeado em memória + sequenciador que alimenta o core.
 - **Verificação**: ambiente **UVM** com scoreboard (modelo de referência), cobertura funcional, assertions SVA e regressão de 11 testes. A mesma regressão roda em RTL e em **gate-level com SDF**.
-- **Implementação**: lint, equivalência formal (LEC), síntese com **DFT** (scan) e **MMMC**, place & route, extração de parasitas, STA de sign-off com SI, IR drop e potência.
+- **Implementação**: lint, equivalência formal (LEC), síntese com **DFT** (scan) e **MMMC** (3 modos × 4 corners), **ATPG**, place & route, extração de parasitas, STA de sign-off com SI, IR drop, potência, fechamento de timing e scripts de **DRC/LVS**. Tudo o que depende do PDK fica num arquivo de tecnologia local, fora do repositório.
 
-> Projeto acadêmico. O fluxo físico ainda está **incompleto**: faltam o **DRC/LVS de sign-off (Pegasus)** e o **sign-off final** (ver [Status do fluxo](#status-do-fluxo)).
+> Projeto acadêmico. O fluxo físico ainda está **incompleto**: os scripts de **DRC/LVS (Pegasus)** estão prontos, mas faltam a rodada de sign-off com o deck da tecnologia final e o **sign-off final** (ver [Status do fluxo](#status-do-fluxo)).
 
 ---
 
@@ -26,7 +26,7 @@ Periférico de **exponenciação modular RSA de 32 bits** (`C = Mᴱ mod N`) com
 Documentação detalhada:
 
 - [`docs/verificacao.md`](docs/verificacao.md): ambiente UVM, sequences, testes, cobertura, assertions e simulação gate-level.
-- [`docs/fluxo_implementacao.md`](docs/fluxo_implementacao.md): lint, LEC, síntese, MMMC, DFT, place & route, extração, STA, IR drop e potência.
+- [`docs/fluxo_implementacao.md`](docs/fluxo_implementacao.md): arquivo de tecnologia, lint, LEC, SDCs, MMMC, síntese, DFT, ATPG, place & route, extração, STA, IR drop, potência, fechamento de timing e DRC/LVS.
 
 ---
 
@@ -211,7 +211,7 @@ flowchart TB
 | `test_ro_write` | Escritas em registradores RO e em endereços reservados, leitura reservada, acesso desalinhado e `CTRL = 0` |
 | `test_w1c_ier` | As 4 combinações de `IER` e a semântica W1C de `DONE` e `ERROR`, isolada bit a bit |
 
-A regressão completa roda em **RTL** (`regression_uvm.sh`) e em **gate-level com SDF** (`regression_sdf.sh`, netlist do Genus + SDF da view AV1). Há também testbenches dirigidos autoverificáveis (`testbench/apb_rsa`, `testbench/rsa_core*`).
+A regressão completa roda em **RTL** (`regression_uvm.sh`) e em **gate-level com SDF** (`regression_sdf.sh`, netlist do Genus + SDF da view `FUNC_WC`). Há também testbenches dirigidos autoverificáveis (`testbench/apb_rsa`, `testbench/rsa_core*`).
 
 ---
 
@@ -225,24 +225,27 @@ flowchart LR
     A --> S[UVM RTL<br/>Xcelium + IMC]
     A --> G[Síntese + DFT<br/>Genus · MMMC]
     G --> E[LEC RTL × netlist<br/>Conformal]
+    G --> AT[ATPG<br/>Modus]
     G --> GL[GLS + SDF<br/>Xcelium]
     G --> P[Place & Route<br/>Innovus]
-    P --> X[Extração<br/>Quantus]
+    P --> X[Extração<br/>SPEF por RC corner]
     X --> T[STA sign-off + SI<br/>Tempus]
     P --> IR[IR drop / potência<br/>Voltus]
+    T --> TC[Fechamento de timing<br/>Innovus]
     P --> D[DRC / LVS<br/>Pegasus]:::todo
-    T --> SO[Sign-off final]:::todo
+    TC --> SO[Sign-off final]:::todo
     D --> SO
     classDef todo stroke-dasharray: 5 5
 ```
 
 Resumo da implementação:
 
-- **Tecnologia**: GPDK045 (45 nm genérico), biblioteca `gsclib045`, corners slow e fast a 1,0 V.
-- **MMMC**: 2 modos (`Functional` a 100 MHz, `Redu_clock` a 50 MHz) × 2 corners (slow, fast) = **4 analysis views** (AV1 a AV4), todas analisadas para setup e hold.
-- **DFT**: scan com mux e uma cadeia (`scan_en`, `scanin`, `scanout`), criada pelo Genus e reordenada no placement. LEC e STA funcional são feitos com `scan_en = 0`.
-- **Physical design**: núcleo quadrado com 70% de ocupação, anel em Metal5/Metal6, stripes em Metal6, roteamento de sinal até Metal4, CTS com NDR de largura dupla e otimizações pré-CTS, pós-CTS e pós-rota (setup e hold).
-- **Sign-off parcial**: extração nativa e com Quantus (typical, rcworst, rcbest), STA no Tempus com OCV + CPPR com e sem SI, IR drop estático e potência sem vetores e com o VCD da simulação.
+- **Tecnologia**: configurada em `setup_env/tech.sh` (local). Os scripts só leem variáveis (bibliotecas por corner, células de clock, taps, decaps, fillers, camadas, decks de DRC/LVS). O modelo `setup_env/tech.example.sh` vem preenchido para o GPDK045.
+- **Constraints**: modos `Functional` (2,5 ns), `Redu_clock` (2,0 ns) e `Scan` (shift a 20 ns, com `scan_en = 1`). Os modos funcionais fixam `scan_en = 0`.
+- **MMMC**: 4 corners (WC e WCL para setup, BC e LT para hold), cada um com seu RC corner, e **8 analysis views**: setup só nas lentas, hold só nas rápidas.
+- **DFT e ATPG**: scan com mux e uma cadeia (`scan_en`, `scanin`, `scanout`), criada pelo Genus e reordenada no placement. ATPG stuck-at no Modus (testes da cadeia + lógica), com vetores em Verilog e STIL.
+- **Physical design**: núcleo quadrado com 70% de ocupação, pinos posicionados pelo placer dentro de pin guides, margem de I/O bloqueada para sinal, anel e stripes de alimentação, well taps, roteamento de sinal nas camadas 2 a 4, CTS com NDR de largura dupla e células de clock dedicadas, correção de antena, decaps e fillers.
+- **Sign-off parcial**: um SPEF por RC corner, STA no Tempus com OCV + CPPR com e sem SI, IR drop estático, potência sem vetores e com o VCD da simulação, e fechamento de timing com `optDesign` pós-rota.
 
 ---
 
@@ -263,11 +266,13 @@ Resumo da implementação:
 | 11 | Verificação física do Innovus (conectividade, geometria, DRC interno) | Innovus | `fluxos/innovus/08_verification.tcl` | ✅ |
 | 12 | Saídas (DEF, netlist pós-rota, SDF, netlist de LVS, GDSII) | Innovus | `fluxos/innovus/09_write_outputs.tcl` | ✅ |
 | 13 | IR drop estático | Voltus | `fluxos/innovus/10_ir_drop.tcl` | ✅ |
-| 14 | Extração de parasitas (SPEF) | Innovus / Quantus | `fluxos/innovus/11_extraction.tcl` | ✅ |
+| 14 | Extração de parasitas (SPEF por RC corner) | Innovus | `fluxos/innovus/11_extraction.tcl` | ✅ |
 | 15 | STA de sign-off (sem e com SI) | Tempus | `fluxos/tempus/12_sta_tempus.tcl` | ✅ |
 | 16 | Potência pós-layout (sem vetores e com VCD) | Voltus | `fluxos/innovus/13_power.tcl` | ✅ |
-| 17 | **DRC / LVS de sign-off** | **Pegasus** | — | ⏳ pendente |
-| 18 | **Sign-off final** (fechamento e ECOs) | — | — | ⏳ pendente |
+| 17 | ATPG stuck-at | Modus | `fluxos/modus/atpg.tcl` | 🆕 implementado |
+| 18 | Fechamento de timing pós-rota | Innovus | `fluxos/innovus/14_timing_closure.tcl` | 🆕 implementado |
+| 19 | **DRC / LVS de sign-off** | **Pegasus** | `fluxos/pegasus/` | 🚧 scripts prontos, rodada de sign-off pendente |
+| 20 | **Sign-off final** (fechamento e ECOs) | — | — | ⏳ pendente |
 
 ---
 
@@ -275,7 +280,8 @@ Resumo da implementação:
 
 ```text
 .
-├── constraints/                 SDCs (modos Functional e Redu_clock, mais SDCs legados do core)
+├── constraints/                 SDCs (Functional, Redu_clock, Scan e o "apertado" do fechamento),
+│                                pinassign do Modus e SDCs legados (Deprecated/)
 ├── designs/
 │   ├── sv/apb_rsa_32b/          RTL do periférico (01..06, em ordem de compilação)
 │   ├── sv/rsa_core_32b/         core RSA de 32 bits isolado
@@ -292,16 +298,21 @@ Resumo da implementação:
 │   ├── rsa_core/                testbench do core de 4 bits (V e SV)
 │   └── rsa_core_32b/            testbench do core de 32 bits
 ├── fluxos/
-│   ├── common.sh                ambiente do projeto (caminhos, arquivos, libs, saídas)
-│   ├── run_fluxo.sh             front-end completo, etapa por etapa
+│   ├── common.sh                ambiente do projeto (caminhos, arquivos, tecnologia, saídas)
+│   ├── run_fluxo.sh             fluxo completo, etapa por etapa
+│   ├── run.sh, run_innovus.sh   fluxo completo / só o back-end, em batch
+│   ├── clean.sh                 apaga logs, reports e o lixo das ferramentas
 │   ├── lec/                     lint, LEC 4b, LEC RTL × netlist
 │   ├── xcelium/                 simulação UVM, regressões RTL e SDF, TBs dirigidos
 │   ├── imc/                     merge e relatórios de cobertura
 │   ├── genus/                   síntese (setup, MMMC, DFT, synthesis)
-│   ├── innovus/                 place & route, IR drop, extração, potência (01..13)
-│   └── tempus/                  STA de sign-off (12)
+│   ├── modus/                   ATPG (batch e GUI)
+│   ├── innovus/                 place & route, IR drop, extração, potência, fechamento (01..14)
+│   ├── tempus/                  STA de sign-off (12)
+│   └── pegasus/                 DRC e LVS
 ├── setup_env/
-│   └── setup_tools.example.sh   modelo de configuração de licenças e ferramentas
+│   ├── setup_tools.example.sh   modelo de configuração de licenças e ferramentas
+│   └── tech.example.sh          modelo do arquivo de tecnologia (GPDK045)
 └── docs/                        documentação detalhada
 ```
 
@@ -311,24 +322,30 @@ Resumo da implementação:
 
 ### Pré-requisitos
 
-- Linux com bash e as ferramentas Cadence: **Xcelium** e **IMC** (Verisium Manager) 24.03, **Conformal** 23.2, **Genus** e **Innovus** 22.1, **Tempus** e **Voltus** (SSV) 23.1. Outras versões próximas devem funcionar.
-- **GPDK045** com a `gsclib045_all_v4.4`, em `$TECH_DIR/gpdk045_workspace/` (padrão: `TECH_DIR=$HOME/libs`).
+- Linux com bash e as ferramentas Cadence: **Xcelium** e **IMC** 24.03, **Conformal** 23.2, **Genus** e **Innovus** 22.1, **Tempus** e **Voltus** (SSV) 23.1, **Modus** e **Pegasus**. Outras versões próximas devem funcionar.
+- Um PDK com biblioteca de células. O modelo `setup_env/tech.example.sh` espera o **GPDK045** (`gsclib045_all_v4.4`) em `$TECH_DIR/gpdk045_workspace/` (padrão: `TECH_DIR=$HOME/libs`).
 
 ### Configuração
 
 ```bash
 cp setup_env/setup_tools.example.sh setup_env/setup_tools.sh
 # edite: servidor de licenças e caminhos das instalações
+
+cp setup_env/tech.example.sh setup_env/tech.sh
+# edite: bibliotecas de cada corner, células, camadas e decks do seu PDK
 ```
+
+Os dois arquivos copiados estão no `.gitignore`.
 
 Todo script carrega o `fluxos/common.sh`, que define os caminhos, a lista de arquivos e as pastas de saída (`logs/` e `reports/`, criadas na raiz do projeto e ignoradas pelo git).
 
-### Front-end (até a GLS)
+### Fluxo completo
 
 ```bash
 cd fluxos
-./run_fluxo.sh            # pausa antes de cada etapa
+./run_fluxo.sh            # do LEC 4b ao Pegasus, com pausa antes de cada etapa
 PAUSA=0 ./run_fluxo.sh    # tudo direto
+./clean.sh                # apaga logs/ e reports/ para começar do zero
 ```
 
 Etapas avulsas:
@@ -338,27 +355,24 @@ Etapas avulsas:
 UVM_VERBOSITY=UVM_HIGH ./xcelium/run_uvm.sh test_srst
 ./xcelium/regression_uvm.sh                 # todos os testes em RTL
 ./genus/run.sh                              # síntese (DFT=0 sem scan; CLOCK_GATING=1 com ICG)
-./xcelium/run_sdf.sh test_rsa_op            # um teste em gate-level + SDF (SDF_VIEW=AV1..AV4)
+./xcelium/run_sdf.sh test_rsa_op            # um teste em gate-level + SDF (SDF_VIEW=FUNC_WC, FUNC_WCL ou REDU_WC)
+./modus/run.sh                              # ATPG (./modus/gui.sh para ver na GUI)
 ./imc/run.sh                                # merge e relatórios de cobertura
 ```
 
 ### Back-end
 
 ```bash
-cd fluxos/innovus
-./run.sh                  # abre o Innovus com os logs em logs/apb_rsa/innovus
-# no prompt do Innovus, na ordem:
-source 01_setup.tcl
-source 02_floorplan.tcl
-...
-source 09_write_outputs.tcl   # precisa do layer map do PDK (GDS_MAP_FILE)
-source 10_ir_drop.tcl
-source 11_extraction.tcl
-source 13_power.tcl           # VCD de ./xcelium/xrun_rsa_apb.sh genus vcd
+cd fluxos
+./run_innovus.sh          # Innovus 01-11 -> Tempus -> simulações pós-síntese/pós-layout -> Innovus 13-14 -> Pegasus
 
-# STA de sign-off
-cd ../tempus
-source ../common.sh && tempus -log $LOG_DIR/tempus/tempus -files 12_sta_tempus.tcl
+# ou por partes:
+./innovus/run.sh                        # 01 a 11 numa sessão (file_innovus.tcl)
+./tempus/run.sh                         # STA de sign-off (12)
+./xcelium/run_pos.sh                    # VCD pós-síntese (para o 13) e simulação pós-layout
+./innovus/run.sh file_innovus_pos.tcl   # 13 e 14, a partir do banco do 09
+./pegasus/run.sh                        # DRC e LVS (precisa do GDSII do 09)
+./innovus/run.sh 05_cts.tcl             # um script só, e fica no prompt do Innovus
 ```
 
 Cada etapa grava um banco (`L0x_*.enc`) em `reports/apb_rsa/innovus/outputs/<etapa>`. Dá para retomar de qualquer ponto com `restoreDesign`.
@@ -369,7 +383,7 @@ Cada etapa grava um banco (`L0x_*.enc`) em `reports/apb_rsa/innovus/outputs/<eta
 
 Ficaram de fora, de propósito:
 
-- **Relatórios, logs e bancos das ferramentas** (timing, área, potência, cobertura, DRC, `.enc`, `.db`, SPEF, SDF, netlists e GDSII). Eles são regerados pelos scripts.
-- **Arquivos do PDK e da biblioteca de células** (Liberty, LEF, QRC, GDS das células, layer map). São distribuídos sob licença e precisam ser obtidos à parte.
+- **Relatórios, logs e bancos das ferramentas** (timing, área, potência, cobertura, ATPG, DRC/LVS, `.enc`, `.db`, SPEF, SDF, netlists, vetores e GDSII). Eles são regerados pelos scripts.
+- **Arquivos do PDK e da biblioteca de células** (Liberty, LEF, dados de RC, GDS das células, layer map, decks de DRC/LVS) e o **arquivo de tecnologia** local (`setup_env/tech.sh`), com os nomes e caminhos do PDK usado. São distribuídos sob licença e precisam ser obtidos à parte.
 - **Configuração de licenças** da máquina onde o projeto foi desenvolvido (veja `setup_env/setup_tools.example.sh`).
 - **Arquivo de refinamento de cobertura** (`.vRefine`). As exclusões aplicadas, com justificativa, estão listadas em [`docs/verificacao.md`](docs/verificacao.md#exclusões-de-cobertura).

@@ -1,5 +1,5 @@
-`timescale 1ns/1ns
-`include "uvm_macros.svh"  
+`timescale 1ns/1ps
+`include "uvm_macros.svh"
 
 module top;
 

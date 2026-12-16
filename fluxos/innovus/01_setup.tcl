@@ -10,5 +10,7 @@ set setup_dir $out_dir/setup
 file mkdir $setup_dir
 
 init_design
+# Nó do processo: vem do arquivo de tecnologia (setup_env/tech.sh)
+setDesignMode -process $::env(TECH_PROCESS)
 
 saveDesign $setup_dir/L01_setup.enc

@@ -10,8 +10,14 @@ refinePlace
 ecoRoute
 optDesign -postRoute -hold
 
-addFiller -cell { FILL1 FILL2 FILL4 FILL8 FILL16 FILL32 FILL64 } -prefix FILL
-ecoRoute -target 
+# Decaps primeiro: além de preencher, estabilizam o VDD perto das células
+if {$::env(DECAP_CELLS) ne ""} {
+    addFiller -cell $::env(DECAP_CELLS) -prefix DCAP
+}
+# Fillers comuns completam os espaços que sobraram (o menor deles fecha qualquer vão)
+addFiller -cell $::env(FILLER_CELLS) -prefix FILL
+ecoRoute -target
 
 defOut $FILLER_DIR/${init_top_cell}_filler.def
 saveDesign $FILLER_DIR/L07_filler.enc
+

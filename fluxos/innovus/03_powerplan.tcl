@@ -9,9 +9,11 @@ puts "Currently doing: POWERPLAN"
 set pp_dir $out_dir/powerplan
 file mkdir $pp_dir
 
-# Camadas do anel em cada lado do núcleo: horizontais (top/bottom) em Metal5 e verticais
-# (left/right) em Metal6, cada lado na direção preferencial da sua camada
-set RING_LAYERS {top Metal5 bottom Metal5 left Metal6 right Metal6}
+# Camadas do anel em cada lado do núcleo: horizontais (top/bottom) e verticais (left/right),
+# cada lado na direção preferencial da sua camada. Nomes no arquivo de tecnologia.
+set RING_H $::env(LAYER_RING_H)
+set RING_V $::env(LAYER_RING_V)
+set RING_LAYERS [list top $RING_H bottom $RING_H left $RING_V right $RING_V]
 
 # Anel VDD/VSS em volta do núcleo, nos 5 um de margem do floorplan
 addRing \
@@ -23,13 +25,16 @@ addRing \
 #  -type {core_rings block_rings} \
 #  -around {default_power_domain user_defined} \
 
-#addWellTap -cell FILL1 -cellInterval 6
+# Well taps: só se a biblioteca pede (TAP_CELL vazio = células já têm o contato de poço)
+if {$::env(TAP_CELL) ne ""} {
+    addWellTap -cell $::env(TAP_CELL) -cellInterval $::env(TAP_INTERVAL) -prefix WELLTAP
+}
 
-# Stripes verticais VDD/VSS em Metal6, ligando os lados de baixo e de cima do anel
-addStripe -nets {VDD VSS} -layer Metal6 -direction vertical \
+# Stripes verticais VDD/VSS na camada vertical do anel, ligando os lados de baixo e de cima
+addStripe -nets {VDD VSS} -layer $RING_V -direction vertical \
   -width 0.4 -spacing 0.4 -number_of_sets 8
 
-# Trilhos VDD/VSS em Metal1 ao longo das linhas de células, ligados ao anel e às stripes
+# Trilhos VDD/VSS na primeira camada de metal ao longo das linhas de células, ligados ao anel e às stripes
 sroute -connect {corePin}
 
 defOut -floorplan $pp_dir/top_apb_rsa_powerplan.def

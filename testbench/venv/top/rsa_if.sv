@@ -5,12 +5,12 @@
 // DUT: RSA_APB
 ////////////////////////////////////////////////
 
-`timescale 1ns/1ns
+`timescale 1ns/1ps
 
-interface rsa_if 
+interface rsa_if
 
 (
-    input logic pclk    
+    input logic pclk
 );
     logic irq;
 
