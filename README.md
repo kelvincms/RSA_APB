@@ -4,9 +4,9 @@ Periférico de **exponenciação modular RSA de 32 bits** (`C = Mᴱ mod N`) com
 
 - **RTL**: core RSA de 32 bits + banco de registradores mapeado em memória + sequenciador que alimenta o core.
 - **Verificação**: ambiente **UVM** com scoreboard (modelo de referência), cobertura funcional, assertions SVA e regressão de 11 testes. A mesma regressão roda em RTL e em **gate-level com SDF**.
-- **Implementação**: lint, equivalência formal (LEC), síntese com **DFT** (scan) e **MMMC** (3 modos × 2 a 4 corners), **ATPG**, place & route, extração de parasitas, STA de sign-off com SI, IR drop, potência, fechamento de timing, **DRC/LVS** e LEC pós-rota. Tudo o que depende do PDK fica num arquivo de tecnologia local, fora do repositório.
+- **Implementação**: lint, equivalência formal (LEC), síntese com **DFT** (scan) e **MMMC** (3 modos × 2 a 4 corners), **ATPG**, place & route, extração de parasitas, STA de sign-off com SI, IR drop, potência, fechamento de timing, **DRC/LVS** e LEC pós-rota.
 
-> Projeto acadêmico. O fluxo rodou **de ponta a ponta com o GPDK045** a 4 ns (250 MHz), até DRC limpo e LVS em MATCH (ver [Resultados](#resultados-gpdk045)). Essa execução usou os valores do PDK escritos direto nos scripts; a versão parametrizada deste repositório faz os mesmos passos, mas ainda não foi rodada inteira.
+> Projeto acadêmico. O fluxo rodou **de ponta a ponta com o GPDK045** a 4 ns (250 MHz), até DRC limpo e LVS em MATCH (ver [Resultados](#resultados-gpdk045)). Os scripts deste repositório são baseados nos scripts validados nessa execução, mas ainda não foram executados nesta versão.
 
 ---
 
@@ -22,7 +22,6 @@ Periférico de **exponenciação modular RSA de 32 bits** (`C = Mᴱ mod N`) com
 - [Resultados (GPDK045)](#resultados-gpdk045)
 - [Estrutura do repositório](#estrutura-do-repositório)
 - [Como rodar](#como-rodar)
-- [O que não está no repositório](#o-que-não-está-no-repositório)
 
 Documentação detalhada:
 
@@ -71,14 +70,14 @@ Características principais:
 
 - **Clock único** (`pclk`): o core roda no clock do barramento.
 - **Zero wait states**: `PREADY` fica sempre em 1.
-- **Reset assíncrono** `PRESETn` nos registradores APB. O core tem reset síncrono, gerado por um **sincronizador de 2 flops** (contra metaestabilidade na saída do reset) ou pelo `SRST` de software.
+- **Reset assíncrono** `PRESETn` nos registradores APB. O core tem reset síncrono, gerado por um **sincronizador de 2 flops** ou pelo `SRST` de software.
 - **Interrupção** por nível: `IRQ = (DONE && DONE_IE) || (ERROR && ERR_IE)`.
 
 ---
 
 ## Mapa de registradores
 
-Endereços válidos de `0x000` a `0x01C`. O registrador é selecionado por `paddr[4:2]`, e `paddr[1:0]` é ignorado (acesso desalinhado cai no registrador alinhado). Com `paddr[11:5] ≠ 0` (faixa reservada), a escrita é recusada com `PSLVERR` e a leitura devolve 0.
+Endereços válidos de `0x000` a `0x01C`. O registrador é selecionado por `paddr[4:2]`, e `paddr[1:0]` é ignorado. Com `paddr[11:5] ≠ 0` (faixa reservada), a escrita é recusada com `PSLVERR` e a leitura devolve 0.
 
 | Offset | Nome | Acesso | Campos | Reset |
 |---|---|---|---|---|
@@ -420,14 +419,3 @@ cd fluxos
 ```
 
 Cada etapa grava um banco (`L0x_*.enc`) em `reports/apb_rsa/innovus/outputs/<etapa>`. Dá para retomar de qualquer ponto com `restoreDesign`.
-
----
-
-## O que não está no repositório
-
-Ficaram de fora, de propósito:
-
-- **Relatórios, logs e bancos das ferramentas** (timing, área, potência, cobertura, ATPG, DRC/LVS, `.enc`, `.db`, SPEF, SDF, netlists, vetores e GDSII). Eles são regerados pelos scripts.
-- **Arquivos do PDK e da biblioteca de células** (Liberty, LEF, dados de RC, GDS das células, layer map, decks de DRC/LVS) e o **arquivo de tecnologia** local (`setup_env/tech.sh`), com os nomes e caminhos do PDK usado. São distribuídos sob licença e precisam ser obtidos à parte.
-- **Configuração de licenças** da máquina onde o projeto foi desenvolvido (veja `setup_env/setup_tools.example.sh`).
-- **Arquivo de refinamento de cobertura** (`.vRefine`). As exclusões aplicadas, com justificativa, estão listadas em [`docs/verificacao.md`](docs/verificacao.md#exclusões-de-cobertura).
