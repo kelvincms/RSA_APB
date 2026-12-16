@@ -57,6 +57,7 @@ etapa "Regressão SDF (timing simulation)"       ./xcelium/regression_sdf.sh
 etapa "Cobertura (com SDF + sem SDF)"           ./imc/run.sh
 etapa "Innovus 01-11 (até a extração)"          ./innovus/run.sh
 etapa "Tempus 12 (STA de sign-off)"             ./tempus/run.sh
+etapa "LEC RTL x netlist pós-rota"              ./lec/svl-netlist-postroute.sh
 etapa "Simulação pós-síntese (VCD) e pós-layout" ./xcelium/run_pos.sh
 etapa "Innovus 13-14 (potência e timing)"       ./innovus/run.sh file_innovus_pos.tcl
 etapa "Pegasus (DRC e LVS)"                     ./pegasus/run.sh

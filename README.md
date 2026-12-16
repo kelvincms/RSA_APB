@@ -4,9 +4,9 @@ Periférico de **exponenciação modular RSA de 32 bits** (`C = Mᴱ mod N`) com
 
 - **RTL**: core RSA de 32 bits + banco de registradores mapeado em memória + sequenciador que alimenta o core.
 - **Verificação**: ambiente **UVM** com scoreboard (modelo de referência), cobertura funcional, assertions SVA e regressão de 11 testes. A mesma regressão roda em RTL e em **gate-level com SDF**.
-- **Implementação**: lint, equivalência formal (LEC), síntese com **DFT** (scan) e **MMMC** (3 modos × 4 corners), **ATPG**, place & route, extração de parasitas, STA de sign-off com SI, IR drop, potência, fechamento de timing e scripts de **DRC/LVS**. Tudo o que depende do PDK fica num arquivo de tecnologia local, fora do repositório.
+- **Implementação**: lint, equivalência formal (LEC), síntese com **DFT** (scan) e **MMMC** (3 modos × 4 corners), **ATPG**, place & route, extração de parasitas, STA de sign-off com SI, IR drop, potência, fechamento de timing, **DRC/LVS** e LEC pós-rota. Tudo o que depende do PDK fica num arquivo de tecnologia local, fora do repositório.
 
-> Projeto acadêmico. O fluxo físico ainda está **incompleto**: os scripts de **DRC/LVS (Pegasus)** estão prontos, mas faltam a rodada de sign-off com o deck da tecnologia final e o **sign-off final** (ver [Status do fluxo](#status-do-fluxo)).
+> Projeto acadêmico. O fluxo rodou **de ponta a ponta com o GPDK045**, até DRC limpo, LVS em MATCH, LEC pós-rota e simulação pós-layout (ver [Status do fluxo](#status-do-fluxo) e [Resultados](#resultados-gpdk045)). A versão atual dos scripts, com o arquivo de tecnologia e o MMMC de 3 modos × 4 corners, foi exercitada até o `09_write_outputs`.
 
 ---
 
@@ -19,6 +19,7 @@ Periférico de **exponenciação modular RSA de 32 bits** (`C = Mᴱ mod N`) com
 - [Verificação](#verificação)
 - [Fluxo de implementação](#fluxo-de-implementação)
 - [Status do fluxo](#status-do-fluxo)
+- [Resultados (GPDK045)](#resultados-gpdk045)
 - [Estrutura do repositório](#estrutura-do-repositório)
 - [Como rodar](#como-rodar)
 - [O que não está no repositório](#o-que-não-está-no-repositório)
@@ -156,7 +157,9 @@ O `rsa_core_32b` calcula `Mᴱ mod N` por **multiplicações sucessivas**: o exp
 | `rsa_core_mult` | Multiplicador sequencial **shift-add** de 32×32 → 64 bits, um bit do multiplicador por ciclo |
 | `rsa_core_mod` | Redução **64 bits mod 32 bits** por divisão com restauração: alinha N e faz *compare / subtract / shift* |
 
-Como o expoente cai de 1 em 1, a **latência cresce linearmente com E** (cerca de 200 ciclos por unidade de E). Por isso os testes usam expoentes pequenos, e o caso de decifração com `E = 2753` (cerca de 550 mil ciclos) só roda sob demanda (`+LONG` no testbench dirigido).
+Como o expoente cai de 1 em 1, a **latência cresce linearmente com E**: com N de 32 bits, cada multiplicação modular leva 138 ciclos e uma cifragem leva **`17 + 138·(E − 1)` ciclos**. N menores deixam cada multiplicação um pouco mais lenta (a redução alinha N antes de subtrair). Por isso os testes usam expoentes pequenos, e o caso de decifração com `E = 2753` e `N = 3233` (cerca de 550 mil ciclos) só roda sob demanda (`+LONG` no testbench dirigido).
+
+A alternativa óbvia é a exponenciação binária (*square-and-multiply*), que o scoreboard usa como modelo de referência: o número de multiplicações passa a depender do **número de bits** de E, e não do seu valor. Com `E = 65537` seriam 17 multiplicações em vez de 65 536, cerca de 3 800 vezes menos ciclos e energia.
 
 **Histórico do core.** O core foi recebido em **Verilog com 4 bits** (`designs/v/rsa_4b`). Ele foi traduzido para **SystemVerilog** (`designs/sv/rsa_4b`), a equivalência entre as duas versões foi provada por **LEC**, e depois o core foi parametrizado para **32 bits** (`designs/sv/rsa_core_32b`, a mesma fonte usada em `apb_rsa_32b/02_rsa_core_32b.sv`).
 
@@ -232,10 +235,8 @@ flowchart LR
     X --> T[STA sign-off + SI<br/>Tempus]
     P --> IR[IR drop / potência<br/>Voltus]
     T --> TC[Fechamento de timing<br/>Innovus]
-    P --> D[DRC / LVS<br/>Pegasus]:::todo
-    TC --> SO[Sign-off final]:::todo
-    D --> SO
-    classDef todo stroke-dasharray: 5 5
+    P --> D[DRC / LVS<br/>Pegasus]
+    P --> LP[LEC pós-rota<br/>+ simulação pós-layout]
 ```
 
 Resumo da implementação:
@@ -245,11 +246,13 @@ Resumo da implementação:
 - **MMMC**: 4 corners (WC e WCL para setup, BC e LT para hold), cada um com seu RC corner, e **8 analysis views**: setup só nas lentas, hold só nas rápidas.
 - **DFT e ATPG**: scan com mux e uma cadeia (`scan_en`, `scanin`, `scanout`), criada pelo Genus e reordenada no placement. ATPG stuck-at no Modus (testes da cadeia + lógica), com vetores em Verilog e STIL.
 - **Physical design**: núcleo quadrado com 70% de ocupação, pinos posicionados pelo placer dentro de pin guides, margem de I/O bloqueada para sinal, anel e stripes de alimentação, well taps, roteamento de sinal nas camadas 2 a 4, CTS com NDR de largura dupla e células de clock dedicadas, correção de antena, decaps e fillers.
-- **Sign-off parcial**: um SPEF por RC corner, STA no Tempus com OCV + CPPR com e sem SI, IR drop estático, potência sem vetores e com o VCD da simulação, e fechamento de timing com `optDesign` pós-rota.
+- **Sign-off**: um SPEF por RC corner, STA no Tempus com OCV + CPPR com e sem SI, IR drop estático, potência sem vetores e com o VCD da simulação, fechamento de timing com `optDesign` pós-rota, DRC e LVS no Pegasus, LEC RTL × netlist pós-rota e simulação pós-layout com SDF.
 
 ---
 
 ## Status do fluxo
+
+Todas as etapas rodaram com o **GPDK045**, numa versão anterior do MMMC (modos `Functional` a 10 ns e `Redu_clock` a 20 ns, corners slow e fast, 4 views) e com a extração no Quantus. A versão atual dos scripts (arquivo de tecnologia, modo `Scan`, 4 corners e 8 views) foi exercitada até o `09_write_outputs` (linha 13).
 
 | # | Etapa | Ferramenta | Script | Status |
 |---|---|---|---|---|
@@ -260,19 +263,55 @@ Resumo da implementação:
 | 5 | Cobertura (merge e relatórios) | IMC | `fluxos/imc/run.sh` | ✅ |
 | 6 | Síntese lógica + DFT | Genus | `fluxos/genus/run.sh` | ✅ |
 | 7 | LEC RTL × netlist | Conformal LEC | `fluxos/lec/svl-netlist.sh` | ✅ |
-| 8 | Regressão gate-level com SDF | Xcelium | `fluxos/xcelium/regression_sdf.sh` | ✅ |
-| 9 | Setup, floorplan, powerplan | Innovus | `fluxos/innovus/01..03_*.tcl` | ✅ |
-| 10 | Placement, CTS, routing, fillers | Innovus | `fluxos/innovus/04..07_*.tcl` | ✅ |
-| 11 | Verificação física do Innovus (conectividade, geometria, DRC interno) | Innovus | `fluxos/innovus/08_verification.tcl` | ✅ |
-| 12 | Saídas (DEF, netlist pós-rota, SDF, netlist de LVS, GDSII) | Innovus | `fluxos/innovus/09_write_outputs.tcl` | ✅ |
-| 13 | IR drop estático | Voltus | `fluxos/innovus/10_ir_drop.tcl` | ✅ |
-| 14 | Extração de parasitas (SPEF por RC corner) | Innovus | `fluxos/innovus/11_extraction.tcl` | ✅ |
-| 15 | STA de sign-off (sem e com SI) | Tempus | `fluxos/tempus/12_sta_tempus.tcl` | ✅ |
-| 16 | Potência pós-layout (sem vetores e com VCD) | Voltus | `fluxos/innovus/13_power.tcl` | ✅ |
-| 17 | ATPG stuck-at | Modus | `fluxos/modus/atpg.tcl` | 🆕 implementado |
-| 18 | Fechamento de timing pós-rota | Innovus | `fluxos/innovus/14_timing_closure.tcl` | 🆕 implementado |
-| 19 | **DRC / LVS de sign-off** | **Pegasus** | `fluxos/pegasus/` | 🚧 scripts prontos, rodada de sign-off pendente |
-| 20 | **Sign-off final** (fechamento e ECOs) | — | — | ⏳ pendente |
+| 8 | ATPG stuck-at | Modus | `fluxos/modus/atpg.tcl` | ✅ |
+| 9 | Regressão gate-level com SDF | Xcelium | `fluxos/xcelium/regression_sdf.sh` | ✅ |
+| 10 | Setup, floorplan, powerplan | Innovus | `fluxos/innovus/01..03_*.tcl` | ✅ |
+| 11 | Placement, CTS, routing, fillers | Innovus | `fluxos/innovus/04..07_*.tcl` | ✅ |
+| 12 | Verificação física do Innovus (conectividade, geometria, DRC interno) | Innovus | `fluxos/innovus/08_verification.tcl` | ✅ |
+| 13 | Saídas (DEF, netlist pós-rota, SDF, netlist de LVS, GDSII) | Innovus | `fluxos/innovus/09_write_outputs.tcl` | ✅ |
+| 14 | IR drop estático | Voltus | `fluxos/innovus/10_ir_drop.tcl` | ✅ |
+| 15 | Extração de parasitas | Innovus / Quantus | `fluxos/innovus/11_extraction.tcl` | ✅ |
+| 16 | STA de sign-off (sem e com SI) | Tempus | `fluxos/tempus/12_sta_tempus.tcl` | ✅ |
+| 17 | Potência pós-layout (sem vetores e com VCD) | Voltus | `fluxos/innovus/13_power.tcl` | ✅ |
+| 18 | Fechamento de timing pós-rota | Innovus | `fluxos/innovus/14_timing_closure.tcl` | ✅ |
+| 19 | DRC de sign-off | Pegasus | `fluxos/pegasus/pegasus_drc.sh` | ✅ |
+| 20 | LVS | Pegasus | `fluxos/pegasus/pegasus_lvs.sh` | ✅ |
+| 21 | LEC RTL × netlist pós-rota | Conformal LEC | `fluxos/lec/svl-netlist-postroute.sh` | ✅ |
+| 22 | Simulação pós-layout com SDF | Xcelium | `fluxos/xcelium/run_pos.sh` | ✅ |
+
+Pendências:
+
+- Rodar a versão atual do fluxo (MMMC com modo `Scan` e 4 corners) de ponta a ponta, do `10_ir_drop` em diante (IR drop, extração por RC corner, STA nas 8 views, potência, fechamento, Pegasus).
+- **Densidade de metal**: a checagem está desligada no deck de DRC usado. Um bloco pequeno sem *dummy fill* deixa camadas quase vazias e violaria o mínimo exigido pelo CMP.
+- Gerar os SDFs pós-rota de todas as views de setup e rodar a regressão UVM completa com eles; simular os vetores do Modus no Xcelium.
+
+---
+
+## Resultados (GPDK045)
+
+Números da execução completa com o GPDK045 (modo `Functional` a 10 ns, 100 MHz). Os relatórios em si não fazem parte do repositório.
+
+| Métrica | Valor |
+|---|---|
+| Células e área (pós-rota) | 4 230 células, 12 653 µm², densidade de ~82% |
+| Timing a 10 ns | WNS de setup de +3,381 ns; setup e hold sem violações |
+| Menor período que fecha | **7 ns** (WNS de +0,381 ns, sem nenhuma mudança na netlist) |
+| Caminho crítico | Subtrator de 64 bits da redução modular (`rsa_core_mod`): cerca de 5,3 ns só de lógica |
+| Potência a 100 MHz | 0,714 mW sem vetores; **0,210 mW** com o VCD de uma cifragem (63% nos flops, 23% na árvore de clock) |
+| Energia por cifragem | 4,68 nJ com `E = 17` (2 225 ciclos) |
+| IR drop estático | 2,56 mV (0,28%) com uma fonte de VDD; ~0,5 mV com uma fonte em cada lado do anel; 0 violações |
+| DRC (Pegasus) | 562 checagens, **0 violações** |
+| LVS (Pegasus) | **MATCH** |
+| LEC RTL × pós-rota | **PASS**: 741 pontos equivalentes (35 saídas e 706 flops) |
+| Simulação pós-layout | Mesmos resultados e ciclos do RTL, 0 erros, 100% dos atrasos de caminho anotados |
+
+O que a implementação mostrou:
+
+- **Fechamento de timing.** Abaixo de 7 ns o `optDesign` não fecha mais. O que limita é a lógica do core, e não as hipóteses do SDC sobre o mundo externo: a 6 ns os caminhos de I/O ainda têm 1,2 ns de folga, e só o subtrator viola (−66 ps). Apertar mais custa área (+2,7% a 5 ns, +11,6% a 4 ns), faz o hold falhar nos caminhos de I/O e, com a densidade passando de 90%, abre curtos na camada mais alta liberada para sinal.
+- **LVS pegou o que o Innovus não via.** O `PREADY` é uma constante (`assign pready = 1'b1`), e o Genus a deixava como `assign` na netlist: o pino ficava sem nenhuma célula por trás. O `verifyConnectivity` não acusa nada (a rede só tem um terminal), mas o LVS dá **MISMATCH** com o pino aberto. A correção foi na síntese: `use_tiehilo_for_const unique` e `remove_assigns true`, e o `PREADY` passa a sair de uma célula TIEHI.
+- **LEC com flops constantes.** O Genus remove os flops que só guardam constantes (`ID_R`, `IER_R[31:2]`, `STATUS_R[31:3]`). Sem `set flatten model -seq_constant`, o LEC trata esses flops como valores livres e acusa os 32 bits do `PRDATA` como não equivalentes.
+- **A potência depende da atividade real.** A estimativa sem vetores fica 3,4 vezes acima da medida com o VCD.
+- **IR drop.** Tirar as stripes de alimentação sobe a queda de 2,56 para 4,43 mV, ainda dentro do limite. Neste bloco elas custam pouco, porque ficam acima das camadas de sinal.
 
 ---
 
@@ -302,7 +341,7 @@ Resumo da implementação:
 │   ├── run_fluxo.sh             fluxo completo, etapa por etapa
 │   ├── run.sh, run_innovus.sh   fluxo completo / só o back-end, em batch
 │   ├── clean.sh                 apaga logs, reports e o lixo das ferramentas
-│   ├── lec/                     lint, LEC 4b, LEC RTL × netlist
+│   ├── lec/                     lint, LEC 4b, LEC RTL × netlist (Genus e pós-rota)
 │   ├── xcelium/                 simulação UVM, regressões RTL e SDF, TBs dirigidos
 │   ├── imc/                     merge e relatórios de cobertura
 │   ├── genus/                   síntese (setup, MMMC, DFT, synthesis)
@@ -364,11 +403,12 @@ UVM_VERBOSITY=UVM_HIGH ./xcelium/run_uvm.sh test_srst
 
 ```bash
 cd fluxos
-./run_innovus.sh          # Innovus 01-11 -> Tempus -> simulações pós-síntese/pós-layout -> Innovus 13-14 -> Pegasus
+./run_innovus.sh          # Innovus 01-11 -> Tempus -> LEC pós-rota -> simulações -> Innovus 13-14 -> Pegasus
 
 # ou por partes:
 ./innovus/run.sh                        # 01 a 11 numa sessão (file_innovus.tcl)
 ./tempus/run.sh                         # STA de sign-off (12)
+./lec/svl-netlist-postroute.sh          # LEC RTL x netlist pós-rota
 ./xcelium/run_pos.sh                    # VCD pós-síntese (para o 13) e simulação pós-layout
 ./innovus/run.sh file_innovus_pos.tcl   # 13 e 14, a partir do banco do 09
 ./pegasus/run.sh                        # DRC e LVS (precisa do GDSII do 09)

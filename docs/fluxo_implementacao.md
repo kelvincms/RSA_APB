@@ -1,6 +1,6 @@
 # Fluxo de implementação
 
-Do RTL ao GDSII: lint e equivalência, síntese com MMMC e DFT, ATPG, place & route, extração, STA de sign-off, IR drop, potência, fechamento de timing e DRC/LVS. No fim está o que ainda falta para o sign-off final.
+Do RTL ao GDSII: lint e equivalência, síntese com MMMC e DFT, ATPG, place & route, extração, STA de sign-off, IR drop, potência, fechamento de timing, DRC/LVS e LEC pós-rota. Os números da execução com o GPDK045 estão no [README](../README.md#resultados-gpdk045).
 
 - [Tecnologia (`setup_env/tech.sh`)](#tecnologia-setup_envtechsh)
 - [Ambiente (`common.sh`)](#ambiente-commonsh)
@@ -69,7 +69,7 @@ Cada ferramenta tem um `run.sh` que roda em batch e **sai com código de erro** 
 |---|---|
 | `fluxos/run_fluxo.sh` | Fluxo completo, etapa por etapa, com pausa antes de cada uma (`PAUSA=0` roda direto) |
 | `fluxos/run.sh` | Genus → LEC → Modus → Xcelium → IMC → back-end |
-| `fluxos/run_innovus.sh` | Back-end: Innovus 01–11 → Tempus 12 → simulações pós-síntese/pós-layout → Innovus 13–14 → Pegasus |
+| `fluxos/run_innovus.sh` | Back-end: Innovus 01–11 → Tempus 12 → LEC pós-rota → simulações pós-síntese/pós-layout → Innovus 13–14 → Pegasus |
 | `fluxos/innovus/run.sh` | `file_innovus.tcl` (01 a 11 numa sessão). Com um argumento, roda só aquele script e fica no prompt |
 | `fluxos/innovus/run.sh file_innovus_pos.tcl` | 13 e 14 numa sessão nova, a partir do banco do 09 |
 | `fluxos/tempus/run.sh` | `file_tempus.tcl` (STA, 12) |
@@ -88,9 +88,10 @@ Ordem do `run_fluxo.sh`:
 10. Cobertura (RTL + SDF)
 11. Innovus 01–11
 12. Tempus (STA)
-13. Simulação pós-síntese (VCD) e pós-layout
-14. Innovus 13–14 (potência e fechamento de timing)
-15. Pegasus (DRC e LVS)
+13. LEC RTL × netlist pós-rota
+14. Simulação pós-síntese (VCD) e pós-layout
+15. Innovus 13–14 (potência e fechamento de timing)
+16. Pegasus (DRC e LVS)
 
 ---
 
@@ -103,10 +104,11 @@ Todas as etapas usam o **Conformal**. Os scripts `.sh` geram o `.do` a cada exec
 | `lec/eq-4b.sh` | `designs/v/rsa_4b/rsa_core.v` | `designs/sv/rsa_4b/rsa_core.sv` | Provar que a tradução Verilog → SystemVerilog do core preservou a função |
 | `lec/lint.sh` | RTL completo | — | `report rule check -RTL -status FAIL`: regras de RTL violadas |
 | `lec/svl-netlist.sh` | RTL completo | netlist do Genus | Provar que a síntese (com DFT e otimizações) não mudou a função |
+| `lec/svl-netlist-postroute.sh` | RTL completo | netlist pós-rota do Innovus (09) | Provar que CTS, otimizações, correção de hold e ECOs do Innovus não mudaram a função |
 
-Detalhes do LEC RTL × netlist:
+Detalhes do LEC RTL × netlist (valem para os dois):
 
-- `set flatten model -seq_constant`: o Genus remove flops que guardam constantes (o `ID_R`, os bits reservados, `CTRL_R[31:2]`), e o LEC precisa tratá-los como constantes.
+- `set flatten model -seq_constant`: o Genus remove flops que guardam constantes (o `ID_R`, os bits altos de `IER_R` e `STATUS_R`, `CTRL_R[31:2]`), e o LEC precisa tratá-los como constantes. Sem isso, esses flops do RTL ficam sem par, viram valores livres na comparação, e os 32 bits do `PRDATA` aparecem como não equivalentes. Com a opção, todos os pontos comparados ficam equivalentes, e esses flops (mais o `mod_err_ff`, cuja saída não chega a nenhuma porta) aparecem como *unreachable*.
 - Com DFT, a netlist tem uma cadeia de scan que o RTL não tem. O script detecta `scan_en` na netlist e adiciona `add pin constraints 0 scan_en` e `add ignored outputs scanout` (modo funcional).
 
 ---
@@ -187,7 +189,7 @@ Arquivos: `genus/setup.tcl` → `genus/dft.tcl` → `genus/synthesis.tcl`, pelo 
 
 | Etapa | Comandos | Saídas |
 |---|---|---|
-| Setup | `read_mmmc`, `read_physical -lef`, `read_hdl -sv`, `elaborate`, `check_design -all`. Constantes por **tie cells** (`use_tiehilo_for_const unique`) e sem `assign` na netlist (`remove_assigns`) | relatório de check |
+| Setup | `read_mmmc`, `read_physical -lef`, `read_hdl -sv`, `elaborate`, `check_design -all`. Constantes por **tie cells** (`use_tiehilo_for_const unique`) e sem `assign` na netlist (`remove_assigns`): sem isso o `PREADY` (constante 1) sai como `assign`, sem célula por trás, e o LVS acusa o pino aberto | relatório de check |
 | DFT | `dft.tcl` (abaixo) | regras de DFT, registradores de scan |
 | Constraints | `init_design` (SDCs pelo MMMC), `check_timing_intent` | |
 | Generic | `syn_generic` (esforço medium) | área e timing genéricos |
@@ -349,18 +351,19 @@ Scripts em `fluxos/pegasus/` (`run.sh` roda os dois). Os decks e o CDL vêm do a
 - `lvs_recognize_gates -all`: reconhece portas lógicas nos dois lados, para que a troca de entradas equivalentes de uma porta não vire divergência.
 - Comparação plana (células expandidas nos dois lados) e resumo do `.lvsrpt.cls` no fim.
 
+O deck usado deixa a checagem de **densidade de metal** desligada. Ela exige que cada camada cubra entre um mínimo e um máximo da área de cada janela, por causa do CMP. Num bloco pequeno sem *dummy fill* várias camadas ficam quase vazias e violariam o mínimo.
+
 Os dois scripts criam um `HOSTALIASES` local que aponta o nome da máquina para `localhost`. Numa rede onde o DNS resolve o nome da máquina para outro IP, o Pegasus não consegue falar com os próprios subprocessos ("failed to start utility process").
 
 ---
 
 ## Pendências
 
-| Etapa | Situação |
+Com o GPDK045 o fluxo rodou de ponta a ponta, numa versão anterior do MMMC (2 modos, corners slow e fast, 4 views) e com extração no Quantus. Ficam:
+
+| Item | Situação |
 |---|---|
-| **DRC / LVS de sign-off (Pegasus)** | Scripts prontos. Falta rodar com o deck da tecnologia final, sobre o GDSII completo, e fechar as violações e os mismatches. |
-| **Sign-off final** | Pendente. Fechar timing, IR drop e DRC/LVS juntos: ECOs a partir dos relatórios do Tempus e do Pegasus, nova extração e STA final em todas as views, e simulação pós-layout com o SDF final. |
-
-Melhorias planejadas (não obrigatórias para o sign-off):
-
-- Gerar os SDFs pós-rota de todas as views de setup (hoje só `FUNC_WC`) e rodar a regressão UVM completa com eles.
-- Simular os vetores do Modus no Xcelium (com e sem SDF).
+| **Versão atual do fluxo** | O MMMC com modo `Scan` e 4 corners, o SPEF por RC corner e o arquivo de tecnologia foram exercitados até o `09_write_outputs`. Falta rodar do `10_ir_drop` em diante (IR drop, extração, STA nas 8 views, potência, fechamento, Pegasus, LEC pós-rota). |
+| **Densidade de metal** | Checagem desligada no deck usado. Precisaria de *dummy fill* (metal fill do Innovus) e da checagem ligada. |
+| **SDFs pós-rota** | Hoje só sai o de `FUNC_WC`. Gerar os das outras views de setup e rodar a regressão UVM completa com eles. |
+| **Vetores do Modus** | Simular os vetores de ATPG no Xcelium, com e sem SDF. |
