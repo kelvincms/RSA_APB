@@ -1,41 +1,9 @@
-# #!/bin/bash
-# set -e
-# cd "$(dirname "$0")"
-
-# # Conversão de V - > SV
-# ./lec/eq-4b.sh
-
-# # TB_UPSCALE_RSA_32B
-# ./xcelium/run_tb_rsa_32b.sh
-
-# # LINT do APB_RSA_32B
-# ./lec/lint.sh ||
-
-# # APB_RSA_VERIF_UVM
-# ./xcelium/regression_uvm.sh
-
-# # Cooverage - FUNC
-# ./imc/run.sh
-
-# # Sintese logica
-# ./genus/run.sh
-
-# # LEC
-# ./lec/svl-netlist.sh
-
-# # Xcelium | Regressão de testes com SDF - Timing simulation
-# ./xcelium/regression_sdf.sh
-
-# # IMC
-# # Tem SDF + Sem SDF
-# ./imc/run.sh
-
 #!/bin/bash
 set -e
 cd "$(dirname "$0")"
 
-# etapa "<título>" <comando...>: mostra o título, espera Enter e roda
-# Para rodar tudo direto, sem pausas: PAUSA=0 ./run.sh
+# Fluxo completo, uma etapa por Enter. Sem pausas: PAUSA=0 ./run_fluxo.sh
+# Operações do teste aleatório (padrão 10): N_OPS=100 ./run_fluxo.sh
 etapa() {
   echo
   echo "=================================================="

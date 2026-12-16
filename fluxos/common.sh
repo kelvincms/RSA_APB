@@ -1,21 +1,14 @@
 #!/bin/bash
-# ------------------------------------------------------------------
-# Ambiente do projeto. Deve ser carregado com "source common.sh",
-# e não executado ("./common.sh"): as variáveis precisam chegar ao
-# shell atual, e o script usa "return" em caso de erro.
-# ------------------------------------------------------------------
+# Ambiente do projeto: carregar com "source common.sh" (usa "return" em erro)
 
-# Diretório home dos projetos
 export PROJ_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# Diretório de designs
-export DESIGN=apb_rsa                 # nome do projeto (pastas, SDC, relatórios)
+export DESIGN=apb_rsa                 # nome das pastas de log e relatório
 export TOP_MODULE=top_apb_rsa         # nome do módulo top (elaborate, LEC, sim)
 export DESIGN_V_DIR=$PROJ_ROOT/designs/v
 export DESIGN_SV_DIR=$PROJ_ROOT/designs/sv
 export SDC_DIR=$PROJ_ROOT/constraints
 export TOP_MODULE_FILENAME=06_top_apb_rsa
-
 
 # Arquivos RTL em ordem de compilação
 export RTL_DIR=$DESIGN_SV_DIR/apb_rsa_32b
@@ -42,7 +35,7 @@ export UVM_INCDIRS="\
 -incdir $UVM_DIR/tests \
 -incdir $UVM_DIR/top"
 
-# Arquivos UVM pra síntese
+# Arquivos UVM, em ordem de compilação
 export UVM_FILES="\
 $UVM_DIR/top/top_pkg.sv \
 $UVM_DIR/agent/apb_if.sv \
@@ -53,14 +46,11 @@ $UVM_DIR/tests/test_pkg.sv \
 $UVM_DIR/top/top_th.sv \
 $UVM_DIR/top/top.sv"
 
-## Possivelmente apagar em algum momento // Deprecated // TB eventualmente vai sair
+# Testbench dirigido antigo
 export TB_TOP=tb_top_apb_rsa
 export TB_FILES="$TB_DIR/apb_rsa/07_tb_top_apb_rsa.sv"
 
-# executar env / Garantir que so um env rodou
-
-## setup_env/setup_tools.sh é local (não versionado): licenças e caminhos das
-## ferramentas mudam de máquina para máquina. Modelo: setup_env/setup_tools.example.sh
+# Ferramentas (uma vez por shell). setup_tools.sh é local; modelo: setup_tools.example.sh
 if [ -z "$CDS_ENV_LOADED" ]; then
 if [ -f "$PROJ_ROOT/setup_env/setup_tools.sh" ]; then
 source "$PROJ_ROOT/setup_env/setup_tools.sh"
@@ -71,14 +61,8 @@ fi
 export CDS_ENV_LOADED=1
 fi
 
-# libs / tecnologia
-
-## Caminho geral (pode ser sobrescrito pelo ambiente: TECH_DIR=/caminho ./run.sh)
+# Tecnologia: setup_env/tech.sh (local) ou o modelo tech.example.sh (GPDK045)
 export TECH_DIR=${TECH_DIR:-$HOME/libs}
-
-## Tudo o que depende do PDK (bibliotecas, corners do MMMC, nomes de células e camadas,
-## decks de DRC/LVS) fica no arquivo de tecnologia. setup_env/tech.sh é local (não
-## versionado); sem ele, vale o modelo setup_env/tech.example.sh (GPDK045).
 if [ -f "$PROJ_ROOT/setup_env/tech.sh" ]; then
 source "$PROJ_ROOT/setup_env/tech.sh"
 else
@@ -87,9 +71,31 @@ export TECH_WARNED=1
 source "$PROJ_ROOT/setup_env/tech.example.sh"
 fi
 
+# Opcionais do arquivo de tecnologia
+export ROUTE_BOTTOM_LAYER=${ROUTE_BOTTOM_LAYER:-2}
+export LVS_PHYSICAL_CELLS=${LVS_PHYSICAL_CELLS:-}
+export QUANTUS_TECH_FILES=${QUANTUS_TECH_FILES:-}
+export TEMPUS_SPEF=${TEMPUS_SPEF:-}
 
-# logs
-##Caminho geral
+# Views do MMMC (<modo>_<corner>): setup nos corners lentos, hold nos rápidos.
+# WCL e LT só entram se o arquivo de tecnologia tiver a .lib.
+if [ -z "$MMMC_SETUP_VIEWS" ]; then
+MMMC_SETUP_VIEWS="FUNC_WC${MMMC_LIB_WCL:+ FUNC_WCL} REDU_WC SCAN_WC"
+fi
+if [ -z "$MMMC_HOLD_VIEWS" ]; then
+if [ -n "$MMMC_LIB_LT" ]; then
+MMMC_HOLD_VIEWS="FUNC_BC FUNC_LT REDU_BC SCAN_LT"
+else
+MMMC_HOLD_VIEWS="FUNC_BC REDU_BC SCAN_BC"
+fi
+fi
+export MMMC_SETUP_VIEWS MMMC_HOLD_VIEWS
+
+# Período do pclk (ns), lido do SDC funcional: usado pelas simulações UVM
+export CLOCK_PERIOD_NS=$(sed -nE 's/^[[:space:]]*create_clock.*-period[[:space:]]+([0-9.]+).*/\1/p' \
+    "$SDC_DIR/${TOP_MODULE}_functional.sdc" | head -n1)
+
+# Logs
 export LOG_DIR=$PROJ_ROOT/logs/$DESIGN
 export IMC_LOG_DIR=$LOG_DIR/imc
 export GENUS_LOG_DIR=$LOG_DIR/genus_syn
@@ -98,8 +104,7 @@ export LEC_LOG_DIR=$LOG_DIR/lec
 export XCE_LOG_DIR=$LOG_DIR/xcelium
 export MODUS_LOG_DIR=$LOG_DIR/modus
 
-# Reports - Outputs
-## Caminho geral
+# Relatórios e saídas
 export REPORT_DIR=$PROJ_ROOT/reports/$DESIGN
 export IMC_RPT_DIR=$REPORT_DIR/imc
 export COV_RPT_DIR=$IMC_RPT_DIR/coverage/cov_work
@@ -113,31 +118,26 @@ export XCE_OUT_DIR=$REPORT_DIR/xcelium
 export MODUS_OUT_DIR=$REPORT_DIR/modus/outputs
 export MODUS_RPT_DIR=$REPORT_DIR/modus/reports
 
-## Coverage - IMC - Setup
+# Cobertura (IMC)
 export COV_SCOPE=scope
 export COV_TEST=${COV_TEST:-tb_default}
 export COV_BASE=$COV_RPT_DIR/$COV_SCOPE
 export UVM_RUN=$COV_RPT_DIR/merged_uvm
 export SDF_RUN=$COV_RPT_DIR/merged_sdf
 
-# Cria as pastas de saída (as ferramentas não criam sozinhas)
+# Pastas de saída
 mkdir -p "$GENUS_LOG_DIR" "$LEC_LOG_DIR" "$XCE_LOG_DIR" \
          "$GENUS_OUT_DIR" "$GENUS_RPT_DIR" "$LEC_RPT_DIR" \
          "$INNOVUS_LOG_DIR" "$INNOVUS_OUT_DIR" "$INNOVUS_RPT_DIR" "$XCE_OUT_DIR" "$IMC_LOG_DIR" "$IMC_RPT_DIR" "$COV_RPT_DIR" \
          "$MODUS_LOG_DIR" "$MODUS_OUT_DIR" "$MODUS_RPT_DIR"
 
 # Verificações
-
 for f in $LIB_FILES; do
-
 [ -f "$f" ] || { echo "ERRO: lib não encontrada: $f" >&2; return 1; }
-
 done
 
 for f in $RTL_FILES $TB_FILES $UVM_FILES; do
-
 [ -f "$f" ] || { echo "ERRO: arquivo HDL não encontrado: $f" >&2; return 1; }
-
 done
 
 LEF_FOUND=""
@@ -148,8 +148,5 @@ else
 echo "LEF Nao encontrado, ignorando: $f" >&2
 fi
 done
-
-
-
 export LEF_FILES="${LEF_FOUND# }"
 unset LEF_FOUND f

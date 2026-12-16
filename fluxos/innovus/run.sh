@@ -1,7 +1,7 @@
 #!/bin/bash
-# Roda o Innovus com os logs (innovus.log/.logv/.cmd) em $INNOVUS_LOG_DIR,
-# e não na pasta dos scripts. Os .tcl são lidos daqui.
-#   ./run.sh                       -> fluxo 01 a 11 (file_innovus.tcl) e sai
+# Innovus com os logs em $INNOVUS_LOG_DIR
+#   ./run.sh                       -> 01 a 11, com pausa após cada etapa ("resume" + Enter)
+#   PAUSA=0 ./run.sh               -> 01 a 11 direto, e sai
 #   ./run.sh file_innovus_pos.tcl  -> 13 e 14, a partir do banco do 09, e sai
 #   ./run.sh 02_floorplan.tcl      -> roda só esse script e fica no prompt
 set -e

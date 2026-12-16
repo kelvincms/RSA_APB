@@ -10,15 +10,14 @@ UVM_TESTNAME=${1:-$UVM_TESTNAME}
 UVM_VERBOSITY=${UVM_VERBOSITY:-UVM_MEDIUM}
 TAG=sdf_${UVM_TESTNAME}
 
-SDF_VIEW=${SDF_VIEW:-FUNC_WC}         # analysis view do MMMC (genus/mmmc.tcl): Functional + corner lento
+SDF_VIEW=${SDF_VIEW:-FUNC_WC}
 SDF_FILE=$GENUS_OUT_DIR/${DESIGN}-gatelevel_${SDF_VIEW}.sdf
-DUT_INST=${UVM_TOP}.th.duv      # top.sv → top_th th; top_th.sv → top_apb_rsa duv
+DUT_INST=${UVM_TOP}.th.duv
 
 [ -f "$NETLIST" ]  || { echo "ERRO: netlist não encontrada: $NETLIST (rodou o Genus?)" >&2; exit 1; }
 [ -f "$SDF_FILE" ] || { echo "ERRO: SDF não encontrado: $SDF_FILE (rodou o Genus?)" >&2; exit 1; }
 
-# Diz ao xrun qual SDF aplicar e em qual instância.
-# Um só para todos os testes: se mudar a cada teste, o xrun re-elabora tudo.
+# Um .cmd para todos os testes (se mudar, o xrun re-elabora)
 SDF_CMD="$XCE_OUT_DIR/sdf.cmd"
 cat > "$SDF_CMD" <<EOF
 SDF_FILE    = "$SDF_FILE",
@@ -36,13 +35,14 @@ run
 exit
 EOF
 
-# GATE_SIM desliga no top_th o checker que lê sinais internos do DUT (não existem na netlist)
+# GATE_SIM desliga o checker que lê sinais internos do DUT
 xrun \
 -64bit \
 -sv \
 -uvm \
 -timescale 1ns/1ps \
 +define+GATE_SIM \
++define+PCLK_PERIOD_NS=${CLOCK_PERIOD_NS} \
 $UVM_INCDIRS \
 $RTL_DIR/01_apb_rsa_pkg.sv \
 $NETLIST \
@@ -52,6 +52,7 @@ $UVM_FILES \
 +UVM_TESTNAME=${UVM_TESTNAME} \
 +UVM_VERBOSITY=${UVM_VERBOSITY} \
 +UVM_NO_RELNOTES \
+${N_OPS:+"+N_OPS=$N_OPS"} \
 -access +r \
 -input "$PROBE_TCL" \
 -sdf_cmd_file "$SDF_CMD" \

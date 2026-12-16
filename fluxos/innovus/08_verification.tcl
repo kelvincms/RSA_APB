@@ -21,7 +21,6 @@ verify_drc
 timeDesign -postRoute
 timeDesign -postRoute -hold
 
-# Antena e tapcells (distância máxima até um tap: TAP_RULE, do arquivo de tecnologia)
 verifyProcessAntenna -report $VERIFICATION_DIR/verify_antenna.rpt
 if {$::env(TAP_CELL) ne ""} {
     verifyWellTap -cell $::env(TAP_CELL) -rule $::env(TAP_RULE) > $VERIFICATION_DIR/verify_welltap.rpt

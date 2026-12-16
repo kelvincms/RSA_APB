@@ -1,14 +1,13 @@
-#source 01_setup.tcl
-
 set place_dir $out_dir/placement
 file mkdir $place_dir
 
 puts "Currently doing: PLACEMENT"
 
 setDesignMode -topRoutingLayer 4
-setDesignMode -bottomRoutingLayer 2
+setDesignMode -bottomRoutingLayer $::env(ROUTE_BOTTOM_LAYER)
 setPlaceMode -place_global_place_io_pins true
 
+# Pin guides de 1 um nas bordas: entradas à esquerda, saídas à direita
 lassign [lindex [dbGet top.fPlan.box] 0] dx1 dy1 dx2 dy2
 set BORDA_ESQ [list $dx1 $dy1 [expr {$dx1 + 1.0}] $dy2]
 set BORDA_DIR [list [expr {$dx2 - 1.0}] $dy1 $dx2 $dy2]
@@ -29,7 +28,7 @@ if {$::env(TAP_CELL) ne ""} {
 }
 checkPinAssignment > $place_dir/check_pins.rpt
 
-# Reserva a margem núcleo-borda (canais só na frente dos pinos); depois dos pinos, antes do CTS
+# Margem núcleo-borda bloqueada, exceto na frente dos pinos
 source margem_io.tcl
 
 defOut -floorplan $place_dir/top_apb_rsa_placement.def

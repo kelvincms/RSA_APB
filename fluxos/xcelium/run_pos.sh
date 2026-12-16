@@ -1,7 +1,5 @@
 #!/bin/bash
-# Simulações do fluxo físico, com o testbench simples (xrun_rsa_apb.sh):
-#   - netlist do Genus com VCD: atividade que o innovus/13_power.tcl lê
-#   - netlist pós-rota do Innovus + SDF (09_write_outputs): simulação pós-layout
+# Netlist do Genus com VCD (para o 13_power) e simulação pós-layout com SDF
 set -e
 cd "$(dirname "$0")"
 

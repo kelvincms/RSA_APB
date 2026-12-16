@@ -1,8 +1,14 @@
+// Período do pclk: o run_uvm.sh e o run_sdf.sh passam o do SDC do modo Functional
+// (-define PCLK_PERIOD_NS=...); sem o define, vale o padrão abaixo
+`ifndef PCLK_PERIOD_NS
+`define PCLK_PERIOD_NS 4.0
+`endif
+
 package top_pkg;
 
     localparam integer DATA_WIDTH = 32;
     localparam integer ADDR_WIDTH = 12;
-    localparam real    CLOCK_PERIOD_NS = 2.5;   // período do pclk em ns (2,5 ns = 400 MHz); precisa de timescale 1ns/1ps
+    localparam real    CLOCK_PERIOD_NS = `PCLK_PERIOD_NS;   // período do pclk em ns; precisa de timescale 1ns/1ps
 
     // Address Mapping (Datasheet 5)
     localparam logic [ADDR_WIDTH-1:0] CTRL_ADDR   = 12'h000;

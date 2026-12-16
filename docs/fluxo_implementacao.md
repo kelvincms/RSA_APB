@@ -31,15 +31,17 @@ Os scripts do fluxo **não citam nada do PDK**: bibliotecas, corners, nomes de c
 | Grupo | Variáveis | Quem usa |
 |---|---|---|
 | Corner de referência | `LIB_FILES`, `LIB_V_FILES`, `LEF_FILES` | LEC, simulação gate-level, Modus, Genus/Innovus (LEF) |
-| MMMC | `MMMC_LIB_{WC,WCL,BC,LT}` (uma `.lib` por corner) e `MMMC_RC_{WC,WCL,BC,LT}` (opções do `create_rc_corner`: arquivo do Quantus ou captable, e temperatura) | `genus/mmmc.tcl` |
-| Processo e extração | `TECH_PROCESS`, `EXTRACT_EFFORT` | 01, 06 |
+| MMMC | `MMMC_LIB_{WC,WCL,BC,LT}` (uma `.lib` por corner; WCL e LT opcionais) e `MMMC_RC_{WC,WCL,BC,LT}` (opções do `create_rc_corner`) | `genus/mmmc.tcl` |
+| SDCs | `SDC_DIR` (opcional: SDCs próprios da tecnologia) | todos |
+| Processo e roteamento | `TECH_PROCESS`, `EXTRACT_EFFORT`, `ROUTE_BOTTOM_LAYER` | 01, 04, 06 |
 | Camadas | `LAYER_PIN`, `LAYER_RING_H`, `LAYER_RING_V`, `LAYERS_SIGNAL`, `LAYER_CTS_NDR`, `LAYER_CTS_TOP`, `LAYER_CTS_TRUNK_BOTTOM` | 03, 04, 05, `margem_io.tcl` |
 | Células | `TAP_CELL`, `TAP_INTERVAL`, `TAP_RULE`, `CTS_BUF_REGEX`, `CTS_INV_REGEX`, `ANTENNA_CELL`, `DECAP_CELLS`, `FILLER_CELLS` | 03, 04, 05, 06, 07, 08 |
-| GDSII | `GDS_CELL_FILES`, `GDS_MAP_FILE` | 09 |
+| Saídas | `LVS_PHYSICAL_CELLS` (decaps e diodos na netlist de LVS), `GDS_CELL_FILES`, `GDS_MAP_FILE` | 09 |
 | IR drop | `IR_EXTRACTION_TECH`, `VDD_NOMINAL`, `VDD_THRESHOLD` | 10 |
+| Extração e STA | `QUANTUS_TECH_FILES` (`<nome>=<qrcTechFile>`, opcional), `TEMPUS_SPEF` (SPEF que o Tempus lê) | 11, 12 |
 | DRC / LVS | `PVS_DRC_RULES`, `PVS_LVS_RULES`, `PVS_CONTROL_FILE`, `LVS_CDL_FILES` | `pegasus/` |
 
-Uma variável de célula **vazia** desliga a etapa correspondente ou deixa a escolha para a ferramenta: sem `TAP_CELL` não há well taps, sem `DECAP_CELLS` só entram fillers comuns, sem `CTS_*_REGEX` o CCOpt escolhe as células de clock, sem `GDS_CELL_FILES` o GDSII não é gerado.
+Uma variável de célula **vazia** desliga a etapa correspondente ou deixa a escolha para a ferramenta: sem `TAP_CELL` não há well taps, sem `DECAP_CELLS` só entram fillers comuns, sem `CTS_*_REGEX` o CCOpt escolhe as células de clock, sem `GDS_CELL_FILES` o GDSII não é gerado, sem `QUANTUS_TECH_FILES` só roda o extrator nativo.
 
 O PDK em si **não** faz parte do repositório.
 
@@ -119,21 +121,20 @@ Três modos de operação, mais um SDC usado só no fechamento de timing:
 
 | Parâmetro | `_functional.sdc` | `_redu_clock.sdc` | `_scan.sdc` | `_functional_apertado.sdc` |
 |---|---|---|---|---|
-| Clock `pclk` | **2,5 ns** | **2,0 ns** | **20 ns** | **7,0 ns** |
-| Input delay máx / mín | 0,5 / 0,25 ns | 0,4 / 0,2 ns | 4,0 / 2,0 ns (`scanin`, `scan_en`) | 1,4 / 0,7 ns |
-| Output delay máx / mín | 0,5 / 0,25 ns | 0,4 / 0,2 ns | 4,0 / 2,0 ns (`scanout`) | 1,4 / 0,7 ns |
-| Uncertainty setup / hold | 0,2 / 0,1 ns | 0,2 / 0,1 ns | 0,2 / 0,1 ns | 0,2 / 0,1 ns |
-| Transição | 0,2 ns nas entradas de dados; 0,1 ns no clock | igual | igual | igual |
-| Carga nas saídas | 0,02 pF | 0,02 pF | 0,02 pF | 0,02 pF |
+| Clock `pclk` | **4,0 ns** | **3,0 ns** | **6,0 ns** | **2,0 ns** |
+| Input delay máx / mín | 0,8 / 0,4 ns | 0,6 / 0,3 ns | 1,2 / 0,6 ns (`scanin`, `scan_en`) | 0,4 / 0,2 ns |
+| Output delay máx / mín | 0,8 / 0,4 ns | 0,6 / 0,3 ns | 1,2 / 0,6 ns (`scanout`) | 0,4 / 0,2 ns |
+| Uncertainty setup / hold | 0,2 / 0,1 ns | igual | igual | igual |
+| Transição nas entradas | 1,0 ns | igual | igual | igual |
+| Carga nas saídas | 0,05 pF | igual | igual | igual |
 | `scan_en` | `set_case_analysis 0` | `0` | `1` | `0` |
 | False paths | `presetn` | `presetn` | `presetn`, entradas e saídas APB | `presetn` |
 
 O raciocínio:
 
 - O mestre APB e a interconexão consomem **20% do período** (máximo) e **10%** (mínimo) na entrada e na saída.
-- A transição de entrada vale só para os dados. A borda do `pclk` vem do `set_clock_transition` antes do CTS; depois dele o clock é propagado e a transição real sai da árvore.
 - Nos modos funcionais, `scan_en = 0` tira os caminhos de scan (`scan_en → SE`, `scanin → SI`) da análise. Eles são verificados no modo **Scan**: shift com clock lento, onde o que importa é o **hold** da cadeia (Q de um flop → SI do próximo, quase sem lógica), e o barramento APB fica parado.
-- O `10_ir_drop.tcl`, o `13_power.tcl` e o `14_timing_closure.tcl` leem o período direto do SDC (regex no `create_clock`), por isso o valor é sempre numérico.
+- O `10_ir_drop.tcl`, o `13_power.tcl`, o `14_timing_closure.tcl` e o testbench UVM (`CLOCK_PERIOD_NS`, pelo `common.sh`) leem o período direto do SDC, por isso o valor é sempre numérico.
 
 `constraints/top_apb_rsa.pinassign` descreve a função de teste de cada pino para o Modus. Os SDCs em `constraints/Deprecated/` são de etapas anteriores (core isolado, primeira versão do top) e não entram no fluxo.
 
@@ -141,7 +142,7 @@ O raciocínio:
 
 ## MMMC
 
-Arquivo: `fluxos/genus/mmmc.tcl`. Ele é lido pelo Genus, que grava sua própria versão no banco (`genus_db/cmn/top_apb_rsa.mmmc.tcl`), e é essa versão que o Innovus e o Tempus usam. Os arquivos de cada corner vêm do arquivo de tecnologia; a estrutura abaixo é a mesma para qualquer PDK.
+Arquivo: `fluxos/genus/mmmc.tcl`. Ele é lido pelo Genus, que grava sua própria versão no banco (`genus_db/cmn/top_apb_rsa.mmmc.tcl`), e é essa versão que o Innovus e o Tempus usam. Os arquivos de cada corner vêm do arquivo de tecnologia. WC e BC sempre existem; WCL e LT só se `MMMC_LIB_WCL`/`MMMC_LIB_LT` estiverem preenchidos (o GPDK045 só tem slow e fast).
 
 ```text
 library sets     WORST_CASE      WORST_CASE_LOWTEMP    BEST_CASE       LOW_TEMPERATURE
@@ -164,20 +165,12 @@ constraint modes      Functional          Redu_clock          Scan
 
 Cada delay corner junta a biblioteca com o RC corner "do mesmo lado": células lentas com o RC pior (mais atraso de fio), células rápidas com o RC melhor (menos atraso de fio, pior caso para hold).
 
-| View | Modo | Corner | Analisada para |
-|---|---|---|---|
-| `FUNC_WC` | Functional | WC | setup |
-| `FUNC_WCL` | Functional | WCL | setup |
-| `FUNC_BC` | Functional | BC | hold |
-| `FUNC_LT` | Functional | LT | hold |
-| `REDU_WC` | Redu_clock | WC | setup |
-| `REDU_BC` | Redu_clock | BC | hold |
-| `SCAN_WC` | Scan | WC | setup |
-| `SCAN_LT` | Scan | LT | hold (o que importa no shift) |
+As views seguem o padrão `<modo>_<corner>` (`FUNC`, `REDU`, `SCAN`). As listas ficam no `common.sh` (`MMMC_SETUP_VIEWS`, `MMMC_HOLD_VIEWS`), e o `mmmc.tcl`, a síntese e o Tempus leem de lá:
 
-```text
-set_analysis_view -setup {FUNC_WC FUNC_WCL REDU_WC SCAN_WC} -hold {FUNC_BC FUNC_LT REDU_BC SCAN_LT}
-```
+| Corners | Setup | Hold |
+|---|---|---|
+| WC, BC (GPDK045) | `FUNC_WC REDU_WC SCAN_WC` | `FUNC_BC REDU_BC SCAN_BC` |
+| WC, WCL, BC, LT | `FUNC_WC FUNC_WCL REDU_WC SCAN_WC` | `FUNC_BC FUNC_LT REDU_BC SCAN_LT` |
 
 Separar as views de setup (corners lentos) das de hold (corners rápidos) é o arranjo padrão: cada verificação roda só onde ela é crítica, e a otimização não gasta esforço corrigindo hold num corner lento onde ele nunca é o pior caso.
 
@@ -196,7 +189,7 @@ Arquivos: `genus/setup.tcl` → `genus/dft.tcl` → `genus/synthesis.tcl`, pelo 
 | Mapeamento | `syn_map` (esforço high) | datapath, área, potência, portas, timing |
 | Scan | `connect_scan_chain` | cadeias |
 | Otimização | `syn_opt` (esforço high) | relatórios finais |
-| Escrita | `write_hdl`, `write_netlist`, `write_sdc` das **8 views**, `write_sdf` das views funcionais de setup (`FUNC_WC`, `FUNC_WCL`, `REDU_WC`), `write_scandef`, `write_db -common` | netlist, SDCs, SDFs, scan DEF, banco para o Innovus |
+| Escrita | `write_hdl`, `write_netlist`, `write_sdc` de todas as views, `write_sdf` das views funcionais de setup, `write_scandef`, `write_db -common` | netlist, SDCs, SDFs, scan DEF, banco para o Innovus |
 
 O SDF sai só das views de setup porque o Genus só calcula timing nelas: um `write_sdf` numa view só de hold falha (TUI-614).
 
@@ -272,7 +265,7 @@ Scripts numerados em `fluxos/innovus/`, rodados em sequência numa sessão pelo 
 - Análise em **OCV**, depois `routeDesign -globalDetail`, `route_opt_design -opt` e `optDesign -postRoute`, com relatório de setup e hold por view (`-expandedViews`).
 
 ### 07: Fillers
-`refinePlace`, `ecoRoute`, correção de hold pós-rota, depois **decaps** (preenchem e estabilizam o VDD perto das células) e **fillers** comuns nos espaços que sobraram, e `ecoRoute` final.
+`refinePlace`, `ecoRoute`, correção de hold pós-rota, depois **decaps** (`DECAP_CELLS`; com o GPDK045, sem o `DECAP2`, que viola espaçamento de implante no DRC) e **fillers** comuns nos espaços que sobraram, e `ecoRoute` final.
 
 ### 08: Verificação (no Innovus)
 `verifyConnectivity` (sinais e VDD/VSS), `verifyGeometry`, `verify_drc`, `verifyProcessAntenna`, `verifyWellTap` (distância máxima até um tap), `checkPlace` e timing pós-rota. É a verificação **interna** do Innovus, baseada nas regras do LEF. **Não** substitui o DRC/LVS de sign-off.
@@ -280,7 +273,7 @@ Scripts numerados em `fluxos/innovus/`, rodados em sequência numa sessão pelo 
 ### 09: Saídas
 - DEF final.
 - Netlist pós-rota e **SDF da view `FUNC_WC`**, para a simulação pós-layout (`xrun_rsa_apb.sh innovus`).
-- Netlist de **LVS** (`-includePowerGround -excludeLeafCell`): com as ligações de VDD e VSS de cada célula e sem as definições vazias das células.
+- Netlist de **LVS** (`-includePowerGround -excludeLeafCell`): com as ligações de VDD e VSS de cada célula e sem as definições vazias das células. As células físicas de `LVS_PHYSICAL_CELLS` (decaps, diodos de antena) entram com `-includePhysicalCell`: elas têm dispositivos no layout.
 - **GDSII** com `-merge` do GDS das células. O layer map vem do PDK (`GDS_MAP_FILE`). Sem o GDS das células ou sem o layer map, o script avisa e segue sem GDSII.
 - Banco final `L09_write_outputs.enc`, ponto de partida das sessões do 13/14 e do Tempus.
 
@@ -290,21 +283,21 @@ Scripts numerados em `fluxos/innovus/`, rodados em sequência numa sessão pelo 
 
 Script: `innovus/11_extraction.tcl`.
 
-- Um **SPEF por RC corner** do MMMC (`<top>_RC_WC.spef`, `_RC_WCL`, `_RC_BC`, `_RC_LT`), com o extrator configurado no 06.
-- `timeDesign` de setup e hold por view, para comparar com o timing do roteamento.
+1. **Extrator nativo**: um SPEF por RC corner (`<top>_RC_WC.spef`, ...) e `timeDesign` de setup e hold.
+2. **Quantus** (opcional, `QUANTUS_TECH_FILES`): para cada arquivo de tecnologia (com o GPDK045: typical, rcworst e rcbest), extração com esforço alto, `<top>_quantus_<nome>.spef` e `timeDesign`.
 
-Cada SPEF é lido no Tempus no seu próprio corner, então o STA de sign-off usa o RC certo em cada view, e não um RC único para todas.
+Comparar os dois mostra quanto o extrator nativo, usado na otimização, erra. Como o Quantus troca o RC dos corners no banco, o 13/14 partem do banco do 09.
 
 ---
 
 ## STA de sign-off (Tempus)
 
-Script: `tempus/12_sta_tempus.tcl`, rodado por `tempus/run.sh` (que confere se a netlist do 09 e os SPEFs do 11 existem).
+Script: `tempus/12_sta_tempus.tcl`, rodado por `tempus/run.sh` (que confere se a netlist do 09 e o SPEF do 11 existem).
 
-- Entradas: MMMC do Genus, **netlist pós-rota** (09) e os **4 SPEFs** (11), cada um no seu RC corner.
+- Entradas: MMMC do Genus, **netlist pós-rota** (09) e o SPEF de `TEMPUS_SPEF` (ex.: `quantus_typical`) em todos os RC corners; com `TEMPUS_SPEF` vazio, um SPEF nativo por RC corner.
 - Clocks **propagados** (pós-CTS), não mais ideais.
 - Modo de análise **OCV com CPPR** (*common path pessimism removal*). Sem o CPPR, o hold fica pessimista na parte comum da árvore de clock.
-- Setup nas views lentas (`FUNC_WC`, `FUNC_WCL`, `REDU_WC`, `SCAN_WC`) e hold nas rápidas (`FUNC_BC`, `FUNC_LT`, `REDU_BC`, `SCAN_LT`), em duas rodadas:
+- Setup nas views de `MMMC_SETUP_VIEWS` e hold nas de `MMMC_HOLD_VIEWS`, em duas rodadas:
   1. **sem SI**;
   2. **com SI** (crosstalk: delta delay), com relatório de glitch habilitado.
 - `report_analysis_summary` consolidado para cada rodada.
@@ -332,8 +325,8 @@ Roda numa sessão nova (`file_innovus_pos.tcl`), a partir do banco do 09.
 
 Script: `innovus/14_timing_closure.tcl`, na mesma sessão do 13.
 
-1. `timeDesign`, `summaryReport` e `reportGateCount` de referência.
-2. Troca o SDC do modo `Functional` (`update_constraint_mode`) pelo `top_apb_rsa_functional_apertado.sdc` e propaga os clocks de novo.
+1. `timeDesign`, `summaryReport` e `reportGateCount` de referência. Os nomes dos relatórios levam os períodos lidos dos SDCs (ex.: `4ns_pre2ns`).
+2. Troca o SDC do modo `Functional` (`update_constraint_mode`) pelo `top_apb_rsa_functional_apertado.sdc` (2 ns) e propaga os clocks de novo.
 3. `timeDesign` antes da otimização, `optDesign -postRoute -setup -hold` e os mesmos relatórios depois.
 4. Timing final de setup e de hold em diretórios separados (o `optDesign` grava os dois resumos no mesmo lugar, e é fácil ler um pelo outro).
 
@@ -359,11 +352,14 @@ Os dois scripts criam um `HOSTALIASES` local que aponta o nome da máquina para 
 
 ## Pendências
 
-Com o GPDK045 o fluxo rodou de ponta a ponta, numa versão anterior do MMMC (2 modos, corners slow e fast, 4 views) e com extração no Quantus. Ficam:
+O fluxo rodou de ponta a ponta com o GPDK045, com os valores do PDK escritos direto nos scripts. Ficam:
 
 | Item | Situação |
 |---|---|
-| **Versão atual do fluxo** | O MMMC com modo `Scan` e 4 corners, o SPEF por RC corner e o arquivo de tecnologia foram exercitados até o `09_write_outputs`. Falta rodar do `10_ir_drop` em diante (IR drop, extração, STA nas 8 views, potência, fechamento, Pegasus, LEC pós-rota). |
-| **Densidade de metal** | Checagem desligada no deck usado. Precisaria de *dummy fill* (metal fill do Innovus) e da checagem ligada. |
-| **SDFs pós-rota** | Hoje só sai o de `FUNC_WC`. Gerar os das outras views de setup e rodar a regressão UVM completa com eles. |
+| **Versão parametrizada** | Rodar este repositório inteiro com o `tech.example.sh`. A execução original também analisava setup e hold em todas as views; aqui eles ficam separados. |
+| **Redu_clock a 3 ns** | Fecha com o extrator nativo (−18 ps), mas não com o Quantus (−0,44 ns). Otimizar com o RC do Quantus ou relaxar o modo. |
+| **Max transition** | 47 redes violando no fim do fluxo. |
+| **Potência com VCD** | O escopo do VCD não casa com a netlist pós-rota (0% anotado). |
+| **Densidade de metal** | Checagem desligada no deck usado. Precisaria de *dummy fill* e da checagem ligada. |
+| **SDFs pós-rota** | Hoje só sai o de `FUNC_WC`. Gerar os das outras views de setup e rodar a regressão UVM com eles. |
 | **Vetores do Modus** | Simular os vetores de ATPG no Xcelium, com e sem SDF. |

@@ -1,7 +1,7 @@
 class vseq_rsa_op_random #(type cfg = cfg_default) extends vseq_base #(cfg);
     `uvm_object_param_utils(vseq_rsa_op_random #(cfg))
 
-    int unsigned n_ops = 100;
+    int unsigned n_ops = 10;   // padrão; +N_OPS=<n> no xrun troca (ex.: N_OPS=100 ./run_fluxo.sh)
 
     extern function new(string name = "vseq_rsa_op_random");
     extern virtual task body();
@@ -10,6 +10,9 @@ endclass : vseq_rsa_op_random
 
 function vseq_rsa_op_random::new(string name = "vseq_rsa_op_random");
     super.new(name);
+    // +N_OPS=<n> no xrun troca o número de operações (run_uvm.sh/run_sdf.sh passam a variável N_OPS).
+    // Lido aqui no new: quem herda e fixa o próprio n_ops depois do super.new (rsa_m_ge_n) não é afetado.
+    void'($value$plusargs("N_OPS=%d", n_ops));
 endfunction : new
 
 task vseq_rsa_op_random::body();

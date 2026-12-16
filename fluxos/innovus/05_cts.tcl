@@ -1,8 +1,5 @@
 set cts_dir $out_dir/CTS
-
-# Cria a pasta se ela não existir (file mkdir não dá erro se já existir)
 file mkdir $cts_dir
-
 
 puts "Currently doing: CTS"
 #----------------------------------------------------------------
@@ -30,9 +27,7 @@ set_ccopt_property route_type top_rule   -net_type top
 set_ccopt_property routing_top_min_fanout 10000
 set_ccopt_property update_io_latency false
 
-# Células de clock dedicadas (subida/descida balanceadas: menos skew e distorção de duty cycle).
-# Os filtros (regex sobre os nomes das células) vêm do arquivo de tecnologia; um filtro exato
-# evita pegar, por exemplo, uma NAND de clock junto com os inversores. Vazio = escolha do CCOpt.
+# Células de clock dedicadas (regex do arquivo de tecnologia; vazio = escolha do CCOpt)
 set CELULAS [lsort -unique [dbGet head.libCells.name]]
 if {$::env(CTS_BUF_REGEX) ne ""} {
     set CK_BUFFERS [lsearch -all -inline -regexp $CELULAS $::env(CTS_BUF_REGEX)]
@@ -87,9 +82,6 @@ timeDesign -postCTS -hold -outDir $cts_dir -prefix cts_posthopt_hold
 report_ccopt_skew_groups -file $cts_dir/cts_skew.rpt
 report_ccopt_clock_trees -file $cts_dir/cts_clocktree.rpt
 
-#----------------------------------------------------------------
-# Salva o banco
-#----------------------------------------------------------------
 defOut $cts_dir/${init_top_cell}_cts.def
 saveDesign $cts_dir/L05_cts.enc
 

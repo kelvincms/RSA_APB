@@ -1,8 +1,8 @@
-# Fluxo físico no Innovus, do setup até a extração (01 -> 11), numa sessão só.
-# O 12 (STA) roda no Tempus (fluxos/tempus/run.sh) e o 13/14 numa sessão nova
-# do Innovus (file_innovus_pos.tcl), que parte do banco do 09.
-# Num erro, sai com código 1 (em vez de ficar no prompt), para o run.sh parar a cadeia.
-foreach _script {
+# Innovus 01 -> 11 numa sessão, com a GUI. Pausa após cada etapa ("resume" + Enter segue);
+# sem pausas: PAUSA=0. Num erro, sai com código 1.
+set PAUSA [expr {![info exists ::env(PAUSA)] || $::env(PAUSA) ne "0"}]
+
+set _passos {
     01_setup.tcl
     02_floorplan.tcl
     03_powerplan.tcl
@@ -14,10 +14,36 @@ foreach _script {
     09_write_outputs.tcl
     10_ir_drop.tcl
     11_extraction.tcl
-} {
+}
+set _n [llength $_passos]
+set _i 0
+
+# Abre a GUI já no início (por -files ela só abriria no fim)
+if {$PAUSA && [catch {win} _err]} {
+    puts "AVISO: não foi possível abrir a GUI ($_err). As pausas continuam no prompt."
+}
+
+foreach _script $_passos {
+    incr _i
+    puts "\n=================================================="
+    puts ">>> INNOVUS $_i/$_n: $_script"
     if {[catch {source $_script} _err]} {
         puts "ERRO em $_script: $_err"
+        if {$PAUSA} {
+            puts ">>> Parado no erro. Digite resume (Enter) para fechar o Innovus."
+            suspend
+        }
         exit 1
+    }
+    if {$PAUSA} {
+        catch {fit}
+        if {$_i < $_n} {
+            puts ">>> $_script pronto. Próxima etapa: [lindex $_passos $_i]"
+            puts ">>> Digite resume (Enter) para continuar."
+        } else {
+            puts ">>> Fluxo 01 -> 11 completo. Digite resume (Enter) para fechar o Innovus e seguir o fluxo."
+        }
+        suspend
     }
 }
 

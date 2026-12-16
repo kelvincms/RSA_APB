@@ -1,37 +1,11 @@
 #!/bin/bash
-
-# xrun \
-#         -64bit \
-#         -sv \
-#         -uvm \
-#         -timescale 1ns/1ns \
-#         $UVM_INCDIRS \
-#         $RTL_FILES \
-#         $UVM_FILES \
-#         -top ${UVM_TOP} \
-#         +UVM_TESTNAME=${UVM_TESTNAME} \
-#         +UVM_VERBOSITY=${UVM_VERBOSITY} \
-#         +UVM_NO_RELNOTES \
-#         -access +r \
-#         -input "$PROBE_TCL" \
-#         -l "$XCE_LOG_DIR/xrun_${TAG}.log" \
-#         -history_file "$XCE_LOG_DIR/xrun_uvm.history" \
-#         -xmlibdirname "$XCE_OUT_DIR/xcelium_uvm.d" \
-#         -coverage all \
-#         -covdut ${TOP_MODULE} \
-#         -covworkdir "$COV_RPT_DIR" \
-#         -covscope "$COV_SCOPE" \
-#         -covtest "$UVM_TESTNAME" \
-#         -covoverwrite
-
+# Um teste UVM em RTL, com cobertura: ./run_uvm.sh <teste>
 set -e
 
 cd "$(dirname "$0")"
 source ../common.sh
 
-# Nome do teste
 UVM_TESTNAME=${1:-$UVM_TESTNAME}
-# Verbosidade
 UVM_VERBOSITY=${UVM_VERBOSITY:-UVM_MEDIUM}
 
 TAG=uvm_${UVM_TESTNAME}
@@ -50,7 +24,8 @@ xrun \
         -64bit \
         -sv \
         -uvm \
-        -timescale 1ns/1ns \
+        -timescale 1ns/1ps \
+        +define+PCLK_PERIOD_NS=${CLOCK_PERIOD_NS} \
         $UVM_INCDIRS \
         $RTL_FILES \
         $UVM_FILES \
@@ -58,6 +33,7 @@ xrun \
         +UVM_TESTNAME=${UVM_TESTNAME} \
         +UVM_VERBOSITY=${UVM_VERBOSITY} \
         +UVM_NO_RELNOTES \
+        ${N_OPS:+"+N_OPS=$N_OPS"} \
         -access +r \
         -input "$PROBE_TCL" \
         -l "$XCE_LOG_DIR/xrun_${TAG}.log" \

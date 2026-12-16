@@ -1,8 +1,5 @@
 #!/bin/bash
-# Apaga tudo o que os fluxos geram, para começar do zero:
-#   - logs/$DESIGN e reports/$DESIGN inteiros ($LOG_DIR e $REPORT_DIR)
-#   - o lixo que as ferramentas deixam nas pastas dos scripts (fluxos/<ferramenta>/)
-# Scripts, constraints, o layerMap e as preferências de GUI (.cadence, .simvision) ficam.
+# Apaga logs, relatórios e o lixo das ferramentas nas pastas dos scripts
 #   ./clean.sh       -> mostra o que vai apagar e pede confirmação
 #   ./clean.sh -y    -> apaga sem perguntar
 set -e

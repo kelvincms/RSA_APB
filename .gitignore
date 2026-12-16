@@ -6,6 +6,7 @@
 setup_env/setup_tools.sh
 # Arquivo de tecnologia local: nomes e caminhos do PDK (modelo: tech.example.sh)
 setup_env/tech.sh
+setup_env/constraints/
 
 # Saídas do fluxo (criadas pelo fluxos/common.sh)
 /logs/

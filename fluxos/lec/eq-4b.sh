@@ -1,6 +1,6 @@
 #!/bin/bash
 
-set -e  #Flag de erros
+set -e
 cd "$(dirname "$0")"
 source ../common.sh
 

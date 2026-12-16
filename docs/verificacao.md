@@ -13,6 +13,7 @@ Este documento descreve como o `top_apb_rsa` é verificado: o ambiente UVM (estr
 - [Cobertura de código e exclusões](#cobertura-de-código-e-exclusões)
 - [Regressão RTL e gate-level](#regressão-rtl-e-gate-level)
 - [Testbenches dirigidos](#testbenches-dirigidos)
+- [Lacunas conhecidas](#lacunas-conhecidas)
 
 ---
 
@@ -41,7 +42,7 @@ Este documento descreve como o `top_apb_rsa` é verificado: o ambiente UVM (estr
 
 ```text
 top                         (module)  config_db: apb_vif, rsa_vif; run_test()
-└── top_th                  (module)  clock (`CLOCK_PERIOD_NS` = 2,5 ns), reset, interfaces, DUV, SVA
+└── top_th                  (module)  clock (`CLOCK_PERIOD_NS`, do SDC funcional), reset, interfaces, DUV, SVA
     ├── apb_if  apb_if_h
     ├── rsa_if  rsa_if_h    (irq)
     └── top_apb_rsa duv
@@ -122,7 +123,7 @@ O `body()` padrão só lê o `ID` (é o que o `test_base` executa).
 | `vseq_id` | `vseq_base` | Lê o `ID`, tenta escrever `0xDEADBEEF` nele (exige `PSLVERR`), lê de novo |
 | `vseq_reset` | `vseq_base` | Confere o reset dos 8 registradores, escreve `MSG = 0xFFFFFFFF`, aplica `PRESETn` por 10 ciclos e confere `MSG = 0` |
 | `vseq_rsa_op` | `vseq_base` | `5³ mod 33 = 0x1A`; `E = 0` → 1; `E = 1` → `M mod N`; `E = 300` |
-| `vseq_rsa_op_random` | `vseq_base` | `n_ops` (100) vezes: `randomize()`, escreve os operandos, `START`, `wait_done` e lê `RESULT` |
+| `vseq_rsa_op_random` | `vseq_base` | `n_ops` vezes (10 por padrão, ou o `+N_OPS=<n>` do xrun): `randomize()`, escreve os operandos, `START`, `wait_done` e lê `RESULT` |
 | `vseq_rsa_m_ge_n` | `vseq_rsa_op_random` | Sobrescreve `c_msg` para `m >= n`, faz o caso de borda `M = N` (resultado 0) e roda 20 operações aleatórias |
 | `vseq_busy_reject` | `vseq_base` | Dispara uma operação longa (`E = 200`), confirma `BUSY`, exige `PSLVERR` em `MSG`, `EXP`, `MOD` e `START`, e espera o resultado dos operandos **originais** |
 | `vseq_srst` | `vseq_base` | Operação de referência; operação longa com `SRST` no meio (`STATUS = 0`, `RESULT` e operandos intactos); `START + SRST` (nada começa); recuperação; abort com `E = 0xFFFFFFFF` e operação normal depois |
@@ -268,8 +269,8 @@ A análise de cobertura também serviu para achar **código morto no RTL**: o ca
 
 Detalhes da simulação gate-level:
 
-- O SDF anotado é o da view **FUNC_WC** (modo `Functional` no corner lento) por padrão. `SDF_VIEW=FUNC_WCL` ou `REDU_WC` escolhe outra view; o Genus só grava SDF das views de setup.
-- O clock do testbench segue o SDC funcional (`CLOCK_PERIOD_NS` em `top_pkg.sv`, 2,5 ns); por isso todo o ambiente usa `timescale 1ns/1ps`.
+- O SDF anotado é o da view **FUNC_WC** (modo `Functional` no corner lento) por padrão. `SDF_VIEW=REDU_WC` (ou `FUNC_WCL`, com 4 corners) escolhe outra view; o Genus só grava SDF das views de setup.
+- O clock do testbench segue o SDC funcional: o `common.sh` lê o período do `create_clock` e o `run_uvm.sh`/`run_sdf.sh` passam `+define+PCLK_PERIOD_NS` para o `top_pkg.sv` (`CLOCK_PERIOD_NS`, 4 ns com o GPDK045). Como o período pode ser fracionário, todo o ambiente usa `timescale 1ns/1ps`.
 - `MTM_CONTROL = "MAXIMUM"`, `-nontcglitch` e um único `.cmd` de SDF para todos os testes (assim o `xrun` não re-elabora a cada teste).
 - `+define+GATE_SIM`: liga no `top_th` as portas de scan criadas pelo DFT (`scan_en = scanin = 0`; soltas, o mux de scan propagaria X) e desliga o checker que lê sinais internos.
 - A cobertura gate-level vai para bases `sdf_<teste>` separadas e é mesclada em `merged_sdf`.
@@ -287,3 +288,11 @@ Anteriores ao UVM, continuam úteis como smoke tests rápidos:
 | `testbench/rsa_core_32b/rsa_core_32b_tb.sv` | `fluxos/xcelium/run_tb_rsa_32b.sh` | Core de 32 bits isolado |
 | `testbench/apb_rsa/07_tb_top_apb_rsa.sv` | `fluxos/xcelium/run_tb.sh` | Autoverificável, cenários T1 a T10: reset e `ID`, leitura e escrita, operação por polling, operação com `irq` e W1C, erro com `N = 0`, recuperação, `PSLVERR`, `SRST`, decifração longa (`+LONG`), `E = 0` e `E = 1` |
 | `testbench/apb_rsa/08_top_apb_rsa_tb.sv` | `fluxos/xcelium/xrun_rsa_apb.sh rtl\|genus\|innovus [vcd]` | Mestre APB simples com modelo de referência. Roda no RTL, na netlist do Genus ou na netlist pós-rota do Innovus (com SDF), e pode gravar o **VCD** de uma cifragem completa para a análise de potência |
+
+---
+
+## Lacunas conhecidas
+
+- Nenhum teste completa uma operação com o bit 31 de `E` em 1: a latência cresce com o valor de `E` (cerca de 2³¹ multiplicações). O `test_srst` escreve `0xFFFF_FFFF` em `EXP`, mas aborta com `SRST`.
+- `prdata = 0` fora da fase ACCESS de leitura não tem assertion.
+- O espelhamento de `paddr[1:0]` (byte) é exercitado só pelo `test_ro_write`.

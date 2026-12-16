@@ -1,13 +1,13 @@
 #!/bin/bash
 
-set -e  #Flag de erros
+set -e
 cd "$(dirname "$0")"
 source ../common.sh
 
 mkdir -p "$LEC_LOG_DIR/svl-netlist"
 mkdir -p "$LEC_RPT_DIR/svl-netlist"
 
-# A netlist com DFT tem a cadeia de scan, que o RTL não tem: em modo funcional, scan_en = 0
+# Netlist com scan: scan_en = 0 e scanout ignorado
 SCAN_CONSTRAINTS=""
 if grep -qw scan_en "$NETLIST"; then
 SCAN_CONSTRAINTS="add pin constraints 0 scan_en -revised

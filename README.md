@@ -4,9 +4,9 @@ Periférico de **exponenciação modular RSA de 32 bits** (`C = Mᴱ mod N`) com
 
 - **RTL**: core RSA de 32 bits + banco de registradores mapeado em memória + sequenciador que alimenta o core.
 - **Verificação**: ambiente **UVM** com scoreboard (modelo de referência), cobertura funcional, assertions SVA e regressão de 11 testes. A mesma regressão roda em RTL e em **gate-level com SDF**.
-- **Implementação**: lint, equivalência formal (LEC), síntese com **DFT** (scan) e **MMMC** (3 modos × 4 corners), **ATPG**, place & route, extração de parasitas, STA de sign-off com SI, IR drop, potência, fechamento de timing, **DRC/LVS** e LEC pós-rota. Tudo o que depende do PDK fica num arquivo de tecnologia local, fora do repositório.
+- **Implementação**: lint, equivalência formal (LEC), síntese com **DFT** (scan) e **MMMC** (3 modos × 2 a 4 corners), **ATPG**, place & route, extração de parasitas, STA de sign-off com SI, IR drop, potência, fechamento de timing, **DRC/LVS** e LEC pós-rota. Tudo o que depende do PDK fica num arquivo de tecnologia local, fora do repositório.
 
-> Projeto acadêmico. O fluxo rodou **de ponta a ponta com o GPDK045**, até DRC limpo, LVS em MATCH, LEC pós-rota e simulação pós-layout (ver [Status do fluxo](#status-do-fluxo) e [Resultados](#resultados-gpdk045)). A versão atual dos scripts, com o arquivo de tecnologia e o MMMC de 3 modos × 4 corners, foi exercitada até o `09_write_outputs`.
+> Projeto acadêmico. O fluxo rodou **de ponta a ponta com o GPDK045** a 4 ns (250 MHz), até DRC limpo e LVS em MATCH (ver [Resultados](#resultados-gpdk045)). Essa execução usou os valores do PDK escritos direto nos scripts; a versão parametrizada deste repositório faz os mesmos passos, mas ainda não foi rodada inteira.
 
 ---
 
@@ -206,7 +206,7 @@ flowchart TB
 | `test_id` | `ID` correto, e escrita no `ID` recusada com `PSLVERR` |
 | `test_reset` | Valores de reset de todos os registradores, e `PRESETn` no meio da simulação |
 | `test_rsa_op` | Operações dirigidas: `E = 3`, `E = 0` (CASE0), `E = 1` (CASE1) e `E = 300` |
-| `test_rsa_op_random` | 100 operações aleatórias (`N ≠ 0`, `E < 256`, `M < N`) |
+| `test_rsa_op_random` | 10 operações aleatórias por padrão (`N ≠ 0`, `E < 256`, `M < N`); `N_OPS=100 ./run_fluxo.sh` muda a quantidade |
 | `test_rsa_m_ge_n` | `M = N` e 20 operações aleatórias com `M ≥ N` |
 | `test_busy_reject` | Escritas em `MSG`, `EXP`, `MOD` e um novo `START` recusados durante `BUSY`, com o resultado intacto |
 | `test_srst` | `SRST` no meio da operação, `START + SRST`, recuperação após `SRST` e abort com `E = 0xFFFF_FFFF` |
@@ -231,7 +231,7 @@ flowchart LR
     G --> AT[ATPG<br/>Modus]
     G --> GL[GLS + SDF<br/>Xcelium]
     G --> P[Place & Route<br/>Innovus]
-    P --> X[Extração<br/>SPEF por RC corner]
+    P --> X[Extração<br/>nativa + Quantus]
     X --> T[STA sign-off + SI<br/>Tempus]
     P --> IR[IR drop / potência<br/>Voltus]
     T --> TC[Fechamento de timing<br/>Innovus]
@@ -241,18 +241,18 @@ flowchart LR
 
 Resumo da implementação:
 
-- **Tecnologia**: configurada em `setup_env/tech.sh` (local). Os scripts só leem variáveis (bibliotecas por corner, células de clock, taps, decaps, fillers, camadas, decks de DRC/LVS). O modelo `setup_env/tech.example.sh` vem preenchido para o GPDK045.
-- **Constraints**: modos `Functional` (2,5 ns), `Redu_clock` (2,0 ns) e `Scan` (shift a 20 ns, com `scan_en = 1`). Os modos funcionais fixam `scan_en = 0`.
-- **MMMC**: 4 corners (WC e WCL para setup, BC e LT para hold), cada um com seu RC corner, e **8 analysis views**: setup só nas lentas, hold só nas rápidas.
+- **Tecnologia**: configurada em `setup_env/tech.sh` (local). Os scripts só leem variáveis (bibliotecas por corner, células de clock, taps, decaps, fillers, camadas, decks de DRC/LVS). O modelo `setup_env/tech.example.sh` vem preenchido para o GPDK045. Ele também pode apontar SDCs próprios (`SDC_DIR`).
+- **Constraints**: modos `Functional` (4 ns), `Redu_clock` (3 ns) e `Scan` (shift a 6 ns, com `scan_en = 1`). Os modos funcionais fixam `scan_en = 0`. O período do testbench UVM é lido do SDC.
+- **MMMC**: corners WC e BC, mais WCL e LT se a biblioteca tiver, cada um com seu RC corner. Setup só nas views lentas, hold só nas rápidas: 6 views com o GPDK045, 8 com 4 corners.
 - **DFT e ATPG**: scan com mux e uma cadeia (`scan_en`, `scanin`, `scanout`), criada pelo Genus e reordenada no placement. ATPG stuck-at no Modus (testes da cadeia + lógica), com vetores em Verilog e STIL.
-- **Physical design**: núcleo quadrado com 70% de ocupação, pinos posicionados pelo placer dentro de pin guides, margem de I/O bloqueada para sinal, anel e stripes de alimentação, well taps, roteamento de sinal nas camadas 2 a 4, CTS com NDR de largura dupla e células de clock dedicadas, correção de antena, decaps e fillers.
-- **Sign-off**: um SPEF por RC corner, STA no Tempus com OCV + CPPR com e sem SI, IR drop estático, potência sem vetores e com o VCD da simulação, fechamento de timing com `optDesign` pós-rota, DRC e LVS no Pegasus, LEC RTL × netlist pós-rota e simulação pós-layout com SDF.
+- **Physical design**: núcleo quadrado com 70% de ocupação, pinos posicionados pelo placer dentro de pin guides, margem de I/O bloqueada para sinal, anel e stripes de alimentação, well taps, roteamento de sinal até a camada 4, CTS com NDR de largura dupla, correção de antena, decaps e fillers.
+- **Sign-off**: extração nativa e no Quantus, STA no Tempus com OCV + CPPR com e sem SI, IR drop estático, potência sem vetores e com o VCD da simulação, fechamento de timing com `optDesign` pós-rota, DRC e LVS no Pegasus, LEC RTL × netlist pós-rota e simulação pós-layout com SDF.
 
 ---
 
 ## Status do fluxo
 
-Todas as etapas rodaram com o **GPDK045**, numa versão anterior do MMMC (modos `Functional` a 10 ns e `Redu_clock` a 20 ns, corners slow e fast, 4 views) e com a extração no Quantus. A versão atual dos scripts (arquivo de tecnologia, modo `Scan`, 4 corners e 8 views) foi exercitada até o `09_write_outputs` (linha 13).
+Todas as etapas rodaram com o **GPDK045** (execução de 15/12/2026, exceto onde indicado).
 
 | # | Etapa | Ferramenta | Script | Status |
 |---|---|---|---|---|
@@ -267,51 +267,55 @@ Todas as etapas rodaram com o **GPDK045**, numa versão anterior do MMMC (modos 
 | 9 | Regressão gate-level com SDF | Xcelium | `fluxos/xcelium/regression_sdf.sh` | ✅ |
 | 10 | Setup, floorplan, powerplan | Innovus | `fluxos/innovus/01..03_*.tcl` | ✅ |
 | 11 | Placement, CTS, routing, fillers | Innovus | `fluxos/innovus/04..07_*.tcl` | ✅ |
-| 12 | Verificação física do Innovus (conectividade, geometria, DRC interno) | Innovus | `fluxos/innovus/08_verification.tcl` | ✅ |
-| 13 | Saídas (DEF, netlist pós-rota, SDF, netlist de LVS, GDSII) | Innovus | `fluxos/innovus/09_write_outputs.tcl` | ✅ |
+| 12 | Verificação física do Innovus | Innovus | `fluxos/innovus/08_verification.tcl` | ✅ |
+| 13 | Saídas (DEF, netlists, SDF, GDSII) | Innovus | `fluxos/innovus/09_write_outputs.tcl` | ✅ |
 | 14 | IR drop estático | Voltus | `fluxos/innovus/10_ir_drop.tcl` | ✅ |
-| 15 | Extração de parasitas | Innovus / Quantus | `fluxos/innovus/11_extraction.tcl` | ✅ |
+| 15 | Extração de parasitas (nativa e Quantus) | Innovus / Quantus | `fluxos/innovus/11_extraction.tcl` | ✅ |
 | 16 | STA de sign-off (sem e com SI) | Tempus | `fluxos/tempus/12_sta_tempus.tcl` | ✅ |
-| 17 | Potência pós-layout (sem vetores e com VCD) | Voltus | `fluxos/innovus/13_power.tcl` | ✅ |
+| 17 | Potência pós-layout | Voltus | `fluxos/innovus/13_power.tcl` | ✅ |
 | 18 | Fechamento de timing pós-rota | Innovus | `fluxos/innovus/14_timing_closure.tcl` | ✅ |
 | 19 | DRC de sign-off | Pegasus | `fluxos/pegasus/pegasus_drc.sh` | ✅ |
 | 20 | LVS | Pegasus | `fluxos/pegasus/pegasus_lvs.sh` | ✅ |
-| 21 | LEC RTL × netlist pós-rota | Conformal LEC | `fluxos/lec/svl-netlist-postroute.sh` | ✅ |
+| 21 | LEC RTL × netlist pós-rota | Conformal LEC | `fluxos/lec/svl-netlist-postroute.sh` | ✅ (execução anterior, a 10 ns) |
 | 22 | Simulação pós-layout com SDF | Xcelium | `fluxos/xcelium/run_pos.sh` | ✅ |
 
 Pendências:
 
-- Rodar a versão atual do fluxo (MMMC com modo `Scan` e 4 corners) de ponta a ponta, do `10_ir_drop` em diante (IR drop, extração por RC corner, STA nas 8 views, potência, fechamento, Pegasus).
-- **Densidade de metal**: a checagem está desligada no deck de DRC usado. Um bloco pequeno sem *dummy fill* deixa camadas quase vazias e violaria o mínimo exigido pelo CMP.
-- Gerar os SDFs pós-rota de todas as views de setup e rodar a regressão UVM completa com eles; simular os vetores do Modus no Xcelium.
+- Rodar a versão parametrizada deste repositório de ponta a ponta. A execução de 15/12 também analisava setup e hold em todas as 6 views; aqui o setup fica nas lentas e o hold nas rápidas.
+- **Redu_clock a 3 ns** não fecha com os parasitas do Quantus (−0,44 ns). O Innovus otimiza com o extrator nativo, que é otimista neste caso: falta otimizar com o RC do Quantus ou relaxar o modo.
+- 47 redes com violação de *max transition* no fim do fluxo.
+- Potência com vetores: o VCD da simulação pós-síntese não casa com os nomes da netlist pós-rota (0% anotado). Falta acertar o escopo.
+- **Densidade de metal**: a checagem está desligada no deck de DRC usado (seria preciso *dummy fill*).
+- SDFs pós-rota das outras views; simular os vetores do Modus no Xcelium.
 
 ---
 
 ## Resultados (GPDK045)
 
-Números da execução completa com o GPDK045 (modo `Functional` a 10 ns, 100 MHz). Os relatórios em si não fazem parte do repositório.
+Execução de 15/12/2026: `Functional` a 4 ns, `Redu_clock` a 3 ns e `Scan` a 6 ns, corners slow e fast. Os relatórios não fazem parte do repositório.
 
 | Métrica | Valor |
 |---|---|
-| Células e área (pós-rota) | 4 230 células, 12 653 µm², densidade de ~82% |
-| Timing a 10 ns | WNS de setup de +3,381 ns; setup e hold sem violações |
-| Menor período que fecha | **7 ns** (WNS de +0,381 ns, sem nenhuma mudança na netlist) |
-| Caminho crítico | Subtrator de 64 bits da redução modular (`rsa_core_mod`): cerca de 5,3 ns só de lógica |
-| Potência a 100 MHz | 0,714 mW sem vetores; **0,210 mW** com o VCD de uma cifragem (63% nos flops, 23% na árvore de clock) |
-| Energia por cifragem | 4,68 nJ com `E = 17` (2 225 ciclos) |
-| IR drop estático | 2,56 mV (0,28%) com uma fonte de VDD; ~0,5 mV com uma fonte em cada lado do anel; 0 violações |
+| Síntese | 3 473 instâncias (706 flops), 11 088 µm² de células; WNS de +609 ps em `Functional` e +0,1 ps em `Redu_clock` |
+| Pós-rota | die de 137 × 135 µm, densidade de 81%, 4 360 células (12 830 µm²), das quais 721 de correção de hold |
+| Árvore de clock | 43 buffers, skew de 31 ps (slow) e 12 ps (fast) |
+| Setup no Tempus (Quantus típico, com SI) | `Functional` **+0,455 ns**; `Scan` +3,19 ns; `Redu_clock` −0,444 ns |
+| Extrator nativo × Quantus | WNS do pior modo: −0,005 ns (nativo), −0,350 / −0,459 / −0,599 ns (Quantus rcbest / typical / rcworst) |
+| Fechamento a 2 ns | Não fecha: WNS de −0,999 ns depois do `optDesign`, e 100 caminhos de hold passam a violar |
+| Potência a 250 MHz | 1,01 mW sem vetores (51% nos flops, 13% na árvore de clock) |
+| IR drop estático | 0,71 mV (0,08% de VDD), com uma fonte em cada lado do anel |
 | DRC (Pegasus) | 562 checagens, **0 violações** |
 | LVS (Pegasus) | **MATCH** |
-| LEC RTL × pós-rota | **PASS**: 741 pontos equivalentes (35 saídas e 706 flops) |
-| Simulação pós-layout | Mesmos resultados e ciclos do RTL, 0 erros, 100% dos atrasos de caminho anotados |
+| ATPG (Modus) | **100%** de cobertura stuck-at (27 814 de 27 815 falhas; 1 redundante) |
+| Verificação | UVM 11/11 em RTL e em gate-level com SDF; covergroups 100%, código do DUV 99,35%; LEC RTL × netlist PASS (741 pontos); simulação pós-layout com SDF sem erros |
 
 O que a implementação mostrou:
 
-- **Fechamento de timing.** Abaixo de 7 ns o `optDesign` não fecha mais. O que limita é a lógica do core, e não as hipóteses do SDC sobre o mundo externo: a 6 ns os caminhos de I/O ainda têm 1,2 ns de folga, e só o subtrator viola (−66 ps). Apertar mais custa área (+2,7% a 5 ns, +11,6% a 4 ns), faz o hold falhar nos caminhos de I/O e, com a densidade passando de 90%, abre curtos na camada mais alta liberada para sinal.
-- **LVS pegou o que o Innovus não via.** O `PREADY` é uma constante (`assign pready = 1'b1`), e o Genus a deixava como `assign` na netlist: o pino ficava sem nenhuma célula por trás. O `verifyConnectivity` não acusa nada (a rede só tem um terminal), mas o LVS dá **MISMATCH** com o pino aberto. A correção foi na síntese: `use_tiehilo_for_const unique` e `remove_assigns true`, e o `PREADY` passa a sair de uma célula TIEHI.
-- **LEC com flops constantes.** O Genus remove os flops que só guardam constantes (`ID_R`, `IER_R[31:2]`, `STATUS_R[31:3]`). Sem `set flatten model -seq_constant`, o LEC trata esses flops como valores livres e acusa os 32 bits do `PRDATA` como não equivalentes.
-- **A potência depende da atividade real.** A estimativa sem vetores fica 3,4 vezes acima da medida com o VCD.
-- **IR drop.** Tirar as stripes de alimentação sobe a queda de 2,56 para 4,43 mV, ainda dentro do limite. Neste bloco elas custam pouco, porque ficam acima das camadas de sinal.
+- **O extrator importa.** O design foi otimizado com o extrator nativo do Innovus, que fecha `Redu_clock` quase no zero (−18 ps). Com os parasitas do Quantus o mesmo layout perde 0,35 a 0,6 ns. O caminho crítico é a redução modular do core (`rsa_core_mod`).
+- **LVS pegou o que o Innovus não via.** O `PREADY` é constante (`assign pready = 1'b1`), e o Genus o deixava como `assign`: o pino ficava sem célula por trás e o LVS dava MISMATCH. A correção foi na síntese (`use_tiehilo_for_const unique`, `remove_assigns true`), e o `PREADY` passa a sair de uma TIEHI. Decaps e diodos de antena também precisam entrar na netlist de LVS, porque têm dispositivos no layout.
+- **DRC por causa de uma célula.** As 44 violações da primeira rodada eram todas do `DECAP2` encostado numa vizinha (espaçamento de implante). Sem ele na lista de decaps, o DRC fica limpo.
+- **LEC com flops constantes.** O Genus remove os flops que só guardam constantes (`ID_R`, bits reservados). Sem `set flatten model -seq_constant`, o LEC acusa os 32 bits do `PRDATA`.
+- **Hold custa área.** Com o clock propagado nos corners rápidos, o Innovus insere 721 células de atraso.
 
 ---
 
@@ -394,7 +398,7 @@ Etapas avulsas:
 UVM_VERBOSITY=UVM_HIGH ./xcelium/run_uvm.sh test_srst
 ./xcelium/regression_uvm.sh                 # todos os testes em RTL
 ./genus/run.sh                              # síntese (DFT=0 sem scan; CLOCK_GATING=1 com ICG)
-./xcelium/run_sdf.sh test_rsa_op            # um teste em gate-level + SDF (SDF_VIEW=FUNC_WC, FUNC_WCL ou REDU_WC)
+./xcelium/run_sdf.sh test_rsa_op            # um teste em gate-level + SDF (SDF_VIEW=FUNC_WC ou REDU_WC)
 ./modus/run.sh                              # ATPG (./modus/gui.sh para ver na GUI)
 ./imc/run.sh                                # merge e relatórios de cobertura
 ```

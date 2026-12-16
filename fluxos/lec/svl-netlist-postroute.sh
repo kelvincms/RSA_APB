@@ -1,9 +1,7 @@
 #!/bin/bash
-# LEC RTL x netlist pós-rota do Innovus (09_write_outputs). Mesmo dofile do svl-netlist.sh,
-# com a netlist que sai do place & route no lugar da netlist do Genus: prova que o CTS,
-# as otimizações e os ECOs do Innovus não mudaram a função.
+# LEC RTL x netlist pós-rota do Innovus (09): mesmo dofile do svl-netlist.sh
 
-set -e  #Flag de erros
+set -e
 cd "$(dirname "$0")"
 source ../common.sh
 
@@ -13,7 +11,7 @@ POSTROUTE_NETLIST=$INNOVUS_OUT_DIR/write_outputs/${TOP_MODULE}_postroute.v
 mkdir -p "$LEC_LOG_DIR/svl-netlist-postroute"
 mkdir -p "$LEC_RPT_DIR/svl-netlist-postroute"
 
-# A netlist com DFT tem a cadeia de scan, que o RTL não tem: em modo funcional, scan_en = 0
+# Netlist com scan: scan_en = 0 e scanout ignorado
 SCAN_CONSTRAINTS=""
 if grep -qw scan_en "$POSTROUTE_NETLIST"; then
 SCAN_CONSTRAINTS="add pin constraints 0 scan_en -revised

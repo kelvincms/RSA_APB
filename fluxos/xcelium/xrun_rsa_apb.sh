@@ -1,8 +1,6 @@
 #!/bin/bash
-# Simula o top_apb_rsa com o testbench simples do lab (testbench/apb_rsa/08_top_apb_rsa_tb.sv).
-# Uso: ./xrun_rsa_apb.sh rtl|genus|innovus [vcd] [opcoes extras do xrun]
-# "vcd" grava $XCE_OUT_DIR/top_apb_rsa_tb_<modo>.vcd durante uma cifragem completa (lab de potencia).
-# Exemplo de opcao extra: -define NOME, para ligar um bloco `ifdef NOME do testbench.
+# Testbench dirigido (08_top_apb_rsa_tb.sv) em RTL, netlist do Genus ou pós-rota
+# Uso: ./xrun_rsa_apb.sh rtl|genus|innovus [vcd] [opções do xrun]
 set -e
 cd "$(dirname "$0")"
 source ../common.sh
@@ -20,8 +18,7 @@ OPTS="$OPTS -l $XCE_LOG_DIR/xrun_rsa_apb_${MODO}.log -xmlibdirname $XCE_OUT_DIR/
 [ "$1" = vcd ] && { OPTS="$OPTS -define DUMP_VCD +VCD_FILE=$XCE_OUT_DIR/${TB_TOP_RSA}_${MODO}.vcd"; shift; }
 OPTS="$OPTS $*"
 
-# Gera o .cmd do SDF (no lab eram os scripts/sdf_rsa_*.cmd, escritos a mao).
-# O SDF é compilado antes (xmsdfc), para o .sdf.X ir para $XCE_OUT_DIR e não para esta pasta.
+# SDF compilado antes (xmsdfc), com o .sdf.X em $XCE_OUT_DIR
 sdf_cmd() {
   xmsdfc "$1" -output "$XCE_OUT_DIR/sdf_rsa_$MODO.sdf.X" -nocopyright
   cat > "$XCE_OUT_DIR/sdf_rsa_$MODO.cmd" <<EOF

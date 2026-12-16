@@ -7,14 +7,14 @@ cd "$(dirname "$0")"
 
 STATUS=0
 
-echo "=== UVM (RTL) ===" # Gate Level simulation + SDF
+echo "=== UVM (RTL) ==="
 if [ -n "$1" ]; then
   ./run_uvm.sh "$1"      || STATUS=1
 else
   ./regression_uvm.sh    || STATUS=1
 fi
 
-echo "=== GLS (netlist + SDF) ===" # Gate Level simulation + SDF
+echo "=== GLS (netlist + SDF) ==="
 if [ -n "$1" ]; then
   ./run_sdf.sh "$1"      || STATUS=1
 else

@@ -1,27 +1,11 @@
 #!/bin/bash
-# ------------------------------------------------------------------
-# Modelo de configuração das ferramentas de CAD.
-#
-# Copie para setup_env/setup_tools.sh (não versionado) e ajuste para
-# a sua máquina:
-#
-#   cp setup_env/setup_tools.example.sh setup_env/setup_tools.sh
-#
-# O fluxos/common.sh carrega o setup_tools.sh automaticamente, uma vez
-# por shell. Se o arquivo não existir, as ferramentas precisam já estar
-# no PATH.
-# ------------------------------------------------------------------
+# Ferramentas de CAD. Copie para setup_env/setup_tools.sh (local) e ajuste.
 
-# ---------------------------------------------------------
-# Licenças: substitua pelos dados do seu servidor (porta@host)
-# ---------------------------------------------------------
+# Licenças (porta@host)
 export CDS_LIC_FILE="<porta>@<servidor_de_licencas>"
 export LM_LICENSE_FILE="$CDS_LIC_FILE"
 
-# ---------------------------------------------------------
-# Instalação das ferramentas
-# ---------------------------------------------------------
-CADENCE_TOOLS_DIR="/opt/cadence"   # raiz das instalações
+CADENCE_TOOLS_DIR="/opt/cadence"
 
 # add_tool <raiz>: põe os binários da ferramenta no PATH
 add_tool() {
@@ -29,7 +13,6 @@ add_tool() {
   export LD_LIBRARY_PATH="$1/tools/lib/64bit:$1/tools/lib:${LD_LIBRARY_PATH}"
 }
 
-# Ajuste os nomes das pastas para as versões instaladas
 add_tool "${CADENCE_TOOLS_DIR}/XCELIUM"     # xrun, xmsdfc       (simulação)
 add_tool "${CADENCE_TOOLS_DIR}/VMANAGER"    # imc                (cobertura)
 add_tool "${CADENCE_TOOLS_DIR}/CONFRML"     # lec                (lint / equivalência)

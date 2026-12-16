@@ -1,6 +1,5 @@
-# Potência (13) e fechamento de timing (14), numa sessão nova do Innovus.
-# Parte do banco final do 09 (e não do 10/11, que só acrescentam análises).
-# Num erro, sai com código 1 (em vez de ficar no prompt), para o run.sh parar a cadeia.
+# Potência (13) e fechamento de timing (14), a partir do banco do 09
+# (o 11 troca o RC dos corners pelo do Quantus). Num erro, sai com código 1.
 set init_top_cell $::env(TOP_MODULE)
 set out_dir       $::env(INNOVUS_OUT_DIR)
 

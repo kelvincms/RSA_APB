@@ -1,5 +1,4 @@
-# Num erro, sai com código 1 (em vez de ficar no prompt), para o run.sh parar a cadeia.
-# O synthesis.tcl termina com quit.
+# Num erro, sai com código 1 (o run.sh para a cadeia)
 foreach _script {
     setup.tcl
     dft.tcl
